@@ -19,15 +19,18 @@ data class WebDavEntry(
     val size: Long,
     val mimeType: String?,
     val lastModified: Long?,
+    /** EXIF `DateTimeOriginal` as indexed by Nextcloud (`nc:metadata-photos-original_date_time`). */
+    val takenAt: Long? = null,
 )
 
 private const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8" ?>
-<d:propfind xmlns:d="DAV:">
+<d:propfind xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">
   <d:prop>
     <d:resourcetype/>
     <d:getcontentlength/>
     <d:getcontenttype/>
     <d:getlastmodified/>
+    <nc:metadata-photos-original_date_time/>
   </d:prop>
 </d:propfind>"""
 
@@ -152,7 +155,7 @@ object Nextcloud {
                 ext in DIRECT_IMAGE_EXTENSIONS -> dav
                 else -> source.previewUrl(entry.path, 3840) ?: dav
             },
-            dateMillis = entry.lastModified ?: 0L,
+            dateMillis = MediaDates.smart(entry.takenAt, entry.name, entry.lastModified ?: 0L),
             width = 0,
             height = 0,
             size = entry.size,
@@ -179,6 +182,7 @@ object Nextcloud {
         var size = 0L
         var mimeType: String? = null
         var lastModified: Long? = null
+        var takenAt: Long? = null
         var text = StringBuilder()
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -186,7 +190,7 @@ object Nextcloud {
                 XmlPullParser.START_TAG -> {
                     text = StringBuilder()
                     when (parser.name) {
-                        "response" -> { href = null; isDirectory = false; size = 0L; mimeType = null; lastModified = null }
+                        "response" -> { href = null; isDirectory = false; size = 0L; mimeType = null; lastModified = null; takenAt = null }
                         "collection" -> isDirectory = true
                     }
                 }
@@ -199,13 +203,16 @@ object Nextcloud {
                         java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
                             .parse(text.toString().trim())?.time
                     }.getOrNull()
+                    // Unix seconds; 0 or empty when the image has no EXIF date.
+                    "metadata-photos-original_date_time" ->
+                        takenAt = text.toString().trim().toLongOrNull()?.takeIf { it > 0 }?.times(1000)
                     "response" -> {
                         // A literal '+' in a href is a plus, not a space.
                         val decoded = href?.let { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }
                         // Paths are kept relative without leading/trailing slash ("Fotos/Urlaub"), same as in the config.
                         val relative = decoded?.substringAfter(davPrefix, decoded)?.trim('/')
                         if (relative != null) {
-                            entries += WebDavEntry(relative, relative.substringAfterLast('/'), isDirectory, size, mimeType, lastModified)
+                            entries += WebDavEntry(relative, relative.substringAfterLast('/'), isDirectory, size, mimeType, lastModified, takenAt)
                         }
                     }
                 }
