@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +79,8 @@ fun FolderContent(vm: AppViewModel, screen: Screen.Folder, title: String, modifi
                 CircularProgressIndicator(Modifier.size(28.dp))
                 Spacer(Modifier.width(16.dp))
             }
+            HeaderButton(Icons.Filled.SwapVert, if (vm.prefs.newestFirst) "Neueste zuerst" else "Älteste zuerst") { vm.prefs.toggleNewestFirst() }
+            Spacer(Modifier.width(12.dp))
             HeaderButton(Icons.Filled.Slideshow, if (vm.preparing == screen.listingKey) "Wird vorbereitet…" else "Diashow") { play(null) }
             Spacer(Modifier.width(12.dp))
             HeaderButton(Icons.Filled.Refresh, "Aktualisieren", refreshRequester) { vm.load(screen, force = true) }

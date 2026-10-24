@@ -132,7 +132,7 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
     val selected = vm.currentRootKey()
     val railRequesters = remember { HashMap<String, FocusRequester>() }
     val railFocused = vm.railFocused
-    val railWidth by animateDpAsState(if (railFocused) 260.dp else 84.dp, label = "rail")
+    val railWidth by animateDpAsState(if (railFocused) 292.dp else 84.dp, label = "rail")
 
     fun requesterFor(key: String) = railRequesters.getOrPut(key) { FocusRequester() }
 

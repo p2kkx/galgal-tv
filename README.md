@@ -56,6 +56,7 @@ die Originale geladen (Coil-Disk-Cache, 1 GB).
 | Raster | ⏯ | Diashow ab fokussiertem Bild bzw. über fokussierten Ordner |
 | Raster | CH+/CH−, ⏪/⏩, Bild↑/↓ | zum vorherigen/nächsten Monat springen |
 | Raster | Zurück | zur Seitenleiste, dort nochmal = beenden |
+| Raster (oben) | „Neueste/Älteste zuerst“ | Sortierung umschalten (gilt auch für Einstellungen und Diashow) |
 | Viewer | ◀ ▶ | vorheriges/nächstes Bild |
 | Viewer | ▲ ▼ | drehen (nur temporär, wird nicht gespeichert) |
 | Viewer | OK | Info einblenden (Video: abspielen) |
