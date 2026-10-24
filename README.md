@@ -56,8 +56,12 @@ die Originale geladen (Coil-Disk-Cache, 1 GB).
 | Viewer | ▲ ▼ | drehen (nur temporär, wird nicht gespeichert) |
 | Viewer | OK | Info einblenden (Video: abspielen) |
 | Viewer | ⏯ | Diashow an/aus |
+| Viewer | 1–9 | in diesen Bildbereich zoomen (1 oben links … 9 unten rechts; Stärke in den Einstellungen) |
+| Viewer (gezoomt) | CH+/CH− | Zoom stärker/schwächer |
+| Viewer (gezoomt) | 0 / Zurück | Zoom aufheben |
 | Radio | OK | Sender spielen, auf laufendem Sender: stoppen |
 | Radio | OK lange drücken, Menü, Info | Sender als Favorit merken/entfernen (Favoriten stehen ganz oben) |
+| Radio (Favorit) | Menü, dann Pfeile, OK | Favorit verschieben |
 
 Unten in der Seitenleiste stehen drei Icons: Diashow über alle Alben (gemischt, mit
 Unterordnern je nach Einstellung), Radio und Einstellungen.

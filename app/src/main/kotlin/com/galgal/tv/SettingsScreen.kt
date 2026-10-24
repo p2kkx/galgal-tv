@@ -64,7 +64,9 @@ fun SettingsContent(vm: AppViewModel, screen: Screen) {
         item { SettingRow("Reihenfolge", if (prefs.shuffle) "Zufällig" else "Wie im Ordner") { prefs.toggleShuffle() } }
         item { SettingRow("Unterordner einbeziehen", if (prefs.slideshowRecursive) "Ja" else "Nein") { prefs.toggleSlideshowRecursive() } }
         item { SettingRow("Bildausschnitt", if (prefs.zoomPan) "Zoomen & schwenken" else "Ganzes Bild") { prefs.toggleZoomPan() } }
+        item { SettingRow("Zoom mit Tasten 1–9", "${prefs.digitZoomPercent} %") { prefs.cycleDigitZoom() } }
         item { SettingRow("Uhrzeit anzeigen", if (prefs.showClock) "Ja" else "Nein") { prefs.toggleShowClock() } }
+        item { SettingRow("Radio-Info anzeigen", if (prefs.showRadioInfo) "Ja" else "Nein") { prefs.toggleShowRadioInfo() } }
 
         item { Section("Freigaben (Konfigurationsdatei)") }
         item { ConfigStatus(vm, vm.config) }

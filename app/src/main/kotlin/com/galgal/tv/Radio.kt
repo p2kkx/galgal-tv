@@ -191,6 +191,20 @@ class RadioFavorites(context: Context) {
 
     fun toggle(station: RadioStation) {
         if (!stations.removeAll { it.uuid == station.uuid }) stations.add(station)
+        save()
+    }
+
+    /** Moves a favourite by [delta] places (clamped to the list). */
+    fun move(station: RadioStation, delta: Int) {
+        val from = stations.indexOfFirst { it.uuid == station.uuid }
+        if (from < 0) return
+        val to = (from + delta).coerceIn(stations.indices)
+        if (to == from) return
+        stations.add(to, stations.removeAt(from))
+        save()
+    }
+
+    private fun save() {
         sp.edit().putString("favorites", JSONArray(stations.map { it.toJson() }).toString()).apply()
     }
 }

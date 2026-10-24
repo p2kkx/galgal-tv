@@ -70,10 +70,14 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.runtime.mutableFloatStateOf
 
 /**
  * Full-screen viewer. Remote: ◀/▶ previous/next, ▲/▼ rotate (temporary, this session only),
- * OK info overlay (videos: play), ⏯ slideshow on/off, Back closes.
+ * OK info overlay (videos: play), ⏯ slideshow on/off, 1–9 zoom into that part of the image
+ * (1 top left … 9 bottom right; CH+/CH− then change the zoom, 0 or Back zooms out), Back closes.
  */
 @Composable
 fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
@@ -85,6 +89,13 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
     var hint by remember { mutableStateOf<String?>(if (screen.slideshow) "Diashow läuft · ⏯ Pause" else "◀ ▶ blättern · ▲ ▼ drehen · OK Info · ⏯ Diashow") }
     val focus = remember { FocusRequester() }
     val current = items[index.coerceIn(items.indices)]
+    /** Number key 1–9 the image is zoomed to, null = whole image; reset on every image change. */
+    var zoomCell by remember { mutableStateOf<Int?>(null) }
+    var zoomFactor by remember { mutableFloatStateOf(prefs.digitZoomPercent / 100f) }
+    LaunchedEffect(index) {
+        zoomCell = null
+        zoomFactor = prefs.digitZoomPercent / 100f
+    }
 
     LaunchedEffect(index) { screen.origin.lastFocused = items[index].key }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -128,7 +139,24 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
         vm.rotations[current.key] = ((vm.rotations[current.key] ?: 0) + delta).mod(360)
     }
 
-    BackHandler(onBack = onClose)
+    BackHandler { if (zoomCell != null) zoomCell = null else onClose() }
+
+    fun zoomTo(cell: Int) {
+        if (current.isVideo) return
+        if (zoomCell == cell) {
+            zoomCell = null
+            return
+        }
+        if (zoomCell == null) zoomFactor = prefs.digitZoomPercent / 100f
+        zoomCell = cell
+        hint = (if (slideshow) "Diashow pausiert · " else "") + "Zoom ${(zoomFactor * 100).roundToInt()} % · CH+/CH− ändern · 0 zurück"
+        slideshow = false
+    }
+
+    fun changeZoom(delta: Float) {
+        zoomFactor = (zoomFactor + delta).coerceIn(1.1f, 5f)
+        hint = "Zoom ${(zoomFactor * 100).roundToInt()} %"
+    }
 
     Box(
         Modifier
@@ -138,6 +166,16 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
             .focusable()
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                digitOf(event.key)?.let { digit ->
+                    if (digit == 0) zoomCell = null else zoomTo(digit)
+                    return@onKeyEvent true
+                }
+                if (zoomCell != null) {
+                    when (event.key) {
+                        Key.ChannelUp, Key.PageUp, Key.Plus, Key.NumPadAdd -> { changeZoom(+0.25f); return@onKeyEvent true }
+                        Key.ChannelDown, Key.PageDown, Key.Minus, Key.NumPadSubtract -> { changeZoom(-0.25f); return@onKeyEvent true }
+                    }
+                }
                 when (event.key) {
                     Key.DirectionLeft, Key.MediaPrevious, Key.MediaRewind, Key.ChannelDown -> { step(-1); true }
                     Key.DirectionRight, Key.MediaNext, Key.MediaFastForward, Key.ChannelUp -> { step(+1); true }
@@ -169,6 +207,8 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
                 media,
                 rotation,
                 zoomPanMillis = if (slideshow && prefs.zoomPan && rotation == 0 && !media.isVideo) prefs.slideshowSeconds * 1000 else 0,
+                zoomCell = if (shown == index) zoomCell else null,
+                zoomFactor = zoomFactor,
             )
         }
 
@@ -190,7 +230,7 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
             modifier = Modifier.align(Alignment.TopEnd).padding(horizontal = 48.dp, vertical = 27.dp),
         ) {
             if (prefs.showClock && slideshow) Clock()
-            vm.radio.station?.let { station ->
+            vm.radio.station?.takeIf { prefs.showRadioInfo }?.let { station ->
                 Text(
                     "♪ " + listOfNotNull(station.name, vm.radio.nowPlaying).joinToString(" · "),
                     color = Color.White,
@@ -243,9 +283,15 @@ private const val ZOOM_IN = 0.12f
  * screen and pan over the cropped part once within the interval, so nothing stays unseen.
  */
 @Composable
-private fun RotatedImage(media: Media, rotation: Int, zoomPanMillis: Int = 0) {
+private fun RotatedImage(media: Media, rotation: Int, zoomPanMillis: Int = 0, zoomCell: Int? = null, zoomFactor: Float = 1f) {
     val animated by animateFloatAsState(rotation.toFloat(), label = "rotation")
     var intrinsic by remember(media.key) { mutableStateOf(Size.Unspecified) }
+    val cellScale by animateFloatAsState(if (zoomCell != null) zoomFactor else 1f, label = "cellZoom")
+    // Last chosen cell stays the pivot while zooming back out.
+    var pivotCell by remember(media.key) { mutableIntStateOf(5) }
+    LaunchedEffect(zoomCell) { zoomCell?.let { pivotCell = it } }
+    val pivotX by animateFloatAsState(((pivotCell - 1) % 3) / 2f, label = "pivotX")
+    val pivotY by animateFloatAsState(((pivotCell - 1) / 3) / 2f, label = "pivotY")
     val progress = remember(media.key) { Animatable(0f) }
     // Random start edge per image, like the screensaver.
     val direction = remember(media.key) { if (Random.nextBoolean()) 1f else -1f }
@@ -255,7 +301,31 @@ private fun RotatedImage(media: Media, rotation: Int, zoomPanMillis: Int = 0) {
             progress.animateTo(1f, tween(zoomPanMillis, easing = LinearEasing))
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                if (cellScale == 1f) return@graphicsLayer
+                // Pivot on the shown image (not the screen), so 1 is the image's top left corner
+                // even with black bars: scaling around a point keeps that point in place.
+                val sideways = rotation % 180 != 0
+                var shownW = size.width
+                var shownH = size.height
+                if (intrinsic.isSpecified && intrinsic.width > 0 && intrinsic.height > 0) {
+                    val iw = if (sideways) intrinsic.height else intrinsic.width
+                    val ih = if (sideways) intrinsic.width else intrinsic.height
+                    val fit = min(size.width / iw, size.height / ih)
+                    shownW = iw * fit
+                    shownH = ih * fit
+                }
+                val px = (size.width - shownW) / 2f + pivotX * shownW
+                val py = (size.height - shownH) / 2f + pivotY * shownH
+                transformOrigin = TransformOrigin(px / size.width, py / size.height)
+                scaleX = cellScale
+                scaleY = cellScale
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         // Sideways: lay the image out in the swapped box so it still fills the screen once turned.
         val sideways = rotation % 180 != 0
         val width = if (sideways) maxHeight else maxWidth
@@ -337,4 +407,19 @@ fun Clock(modifier: Modifier = Modifier) {
             .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 4.dp),
     )
+}
+
+/** Number keys of the remote (and a numpad) → 0–9. */
+private fun digitOf(key: Key): Int? = when (key) {
+    Key.Zero, Key.NumPad0 -> 0
+    Key.One, Key.NumPad1 -> 1
+    Key.Two, Key.NumPad2 -> 2
+    Key.Three, Key.NumPad3 -> 3
+    Key.Four, Key.NumPad4 -> 4
+    Key.Five, Key.NumPad5 -> 5
+    Key.Six, Key.NumPad6 -> 6
+    Key.Seven, Key.NumPad7 -> 7
+    Key.Eight, Key.NumPad8 -> 8
+    Key.Nine, Key.NumPad9 -> 9
+    else -> null
 }

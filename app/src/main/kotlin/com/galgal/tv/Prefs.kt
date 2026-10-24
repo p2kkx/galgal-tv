@@ -29,6 +29,11 @@ class Prefs(context: Context) {
         private set
     var showClock by mutableStateOf(sp.getBoolean("show_clock", true))
         private set
+    /** Zoom of the number keys 1–9 in the viewer, in percent of the fitted image. */
+    var digitZoomPercent by mutableIntStateOf(sp.getInt("digit_zoom", 150))
+        private set
+    var showRadioInfo by mutableStateOf(sp.getBoolean("show_radio_info", true))
+        private set
     /** Slideshow: whole image first, then zoom in to fill the screen and pan (screensaver's `zoomScrollFill`). */
     var zoomPan by mutableStateOf(sp.getBoolean("zoom_pan", true))
         private set
@@ -75,6 +80,17 @@ class Prefs(context: Context) {
     fun toggleNewestFirst() {
         newestFirst = !newestFirst
         sp.edit().putBoolean("newest_first", newestFirst).apply()
+    }
+
+    fun cycleDigitZoom() {
+        val options = listOf(125, 150, 175, 200, 250, 300)
+        digitZoomPercent = options.firstOrNull { it > digitZoomPercent } ?: options.first()
+        sp.edit().putInt("digit_zoom", digitZoomPercent).apply()
+    }
+
+    fun toggleShowRadioInfo() {
+        showRadioInfo = !showRadioInfo
+        sp.edit().putBoolean("show_radio_info", showRadioInfo).apply()
     }
 
     fun toggleShowClock() {

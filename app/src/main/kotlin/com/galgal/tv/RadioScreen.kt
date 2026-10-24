@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -60,26 +61,42 @@ import kotlinx.coroutines.delay
 
 /**
  * Internet radio from radio-browser.info: favourites, search, most played German stations.
- * OK plays (OK on the playing station stops), Menu/Info toggles favourite. Keeps playing while
- * browsing photos and in the slideshow.
+ * OK plays (OK on the playing station stops), long OK or Menu toggles favourite, Menu on a
+ * favourite starts moving it (arrows move, OK/Back done). Keeps playing while browsing photos and
+ * in the slideshow.
  */
 @Composable
 fun RadioContent(vm: AppViewModel) {
     val radio = vm.radio
     val favorites = vm.radioFavorites.stations
     val first = remember { FocusRequester() }
+    val firstFavorite = remember { FocusRequester() }
     var searching by remember { mutableStateOf(false) }
+    /** Favourite currently being moved with the arrow keys. */
+    var moving by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         vm.loadRadioPopular()
+        // Start on the first favourite (grid items exist only after the first layout pass).
+        if (favorites.isNotEmpty()) {
+            repeat(10) {
+                withFrameNanos { }
+                if (runCatching { firstFavorite.requestFocus() }.isSuccess) return@LaunchedEffect
+            }
+        }
         runCatching { first.requestFocus() }
     }
+    val tiles = TileActions(
+        vm = vm,
+        moving = moving,
+        onMove = { moving = it },
+    )
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, bottom = 12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Radio", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
                 Text(
-                    "OK spielt/stoppt · OK lange drücken (oder Menü): Favorit ★",
+                    "OK spielt/stoppt · OK lang: Favorit ★ · Menü auf Favorit: verschieben",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -99,9 +116,12 @@ fun RadioContent(vm: AppViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.weight(1f),
         ) {
-            if (favorites.isNotEmpty()) section("★ Favoriten", "fav", StationList(favorites.toList()), vm)
-            vm.radioResults?.let { section("Suche: ${vm.radioQuery}", "search", it, vm) }
-            section("Beliebt in Deutschland", "popular", vm.radioPopular, vm)
+            if (favorites.isNotEmpty()) {
+                val title = if (moving != null) "★ Favoriten · Pfeile verschieben, OK fertig" else "★ Favoriten"
+                section(title, "fav", StationList(favorites.toList()), tiles, firstFavorite)
+            }
+            vm.radioResults?.let { section("Suche: ${vm.radioQuery}", "search", it, tiles) }
+            section("Beliebt in Deutschland", "popular", vm.radioPopular, tiles)
         }
     }
 
@@ -117,7 +137,16 @@ fun RadioContent(vm: AppViewModel) {
     }
 }
 
-private fun LazyGridScope.section(title: String, key: String, list: StationList, vm: AppViewModel) {
+/** What a station tile needs besides the station; [moving] is the uuid of the favourite being moved. */
+private class TileActions(val vm: AppViewModel, val moving: String?, val onMove: (String?) -> Unit)
+
+private fun LazyGridScope.section(
+    title: String,
+    key: String,
+    list: StationList,
+    tiles: TileActions,
+    firstRequester: FocusRequester? = null,
+) {
     item(key = "h:$key", span = { GridItemSpan(maxLineSpan) }) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -135,27 +164,53 @@ private fun LazyGridScope.section(title: String, key: String, list: StationList,
             Text("Keine Sender gefunden.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    items(list.stations.orEmpty(), key = { "$key:${it.uuid}" }) { StationTile(vm, it) }
+    val stations = list.stations.orEmpty()
+    items(stations, key = { "$key:${it.uuid}" }) { station ->
+        StationTile(
+            tiles,
+            station,
+            inFavorites = key == "fav",
+            requester = firstRequester?.takeIf { station == stations.first() },
+        )
+    }
 }
 
 @Composable
-private fun StationTile(vm: AppViewModel, station: RadioStation) {
+private fun StationTile(tiles: TileActions, station: RadioStation, inFavorites: Boolean, requester: FocusRequester?) {
+    val vm = tiles.vm
     val playing = vm.radio.station?.uuid == station.uuid
     val favorite = station in vm.radioFavorites
+    val moving = inFavorites && tiles.moving == station.uuid
     FocusBox(
         onClick = { vm.toggleStation(station) },
         onLongClick = { vm.radioFavorites.toggle(station) },
-        focusScale = 1.04f,
+        requester = requester,
+        focusScale = if (moving) 1.1f else 1.04f,
         focusedBackground = MaterialTheme.colorScheme.secondaryContainer,
         modifier = Modifier
             .fillMaxWidth()
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && (event.key == Key.Menu || event.key == Key.Info)) {
-                    vm.radioFavorites.toggle(station)
-                    true
-                } else {
-                    false
+                if (moving) {
+                    // Swallow everything while moving; arrows reorder (3 per grid row).
+                    if (event.type == KeyEventType.KeyDown) {
+                        when (event.key) {
+                            Key.DirectionLeft -> vm.radioFavorites.move(station, -1)
+                            Key.DirectionRight -> vm.radioFavorites.move(station, +1)
+                            Key.DirectionUp -> vm.radioFavorites.move(station, -3)
+                            Key.DirectionDown -> vm.radioFavorites.move(station, +3)
+                            // KeyDown: the KeyUp of the Menu press that started moving must not end it.
+                            Key.Menu -> tiles.onMove(null)
+                        }
+                    } else if (event.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back)) {
+                        tiles.onMove(null)
+                    }
+                    return@onPreviewKeyEvent true
                 }
+                if (event.type != KeyEventType.KeyDown || (event.key != Key.Menu && event.key != Key.Info)) {
+                    return@onPreviewKeyEvent false
+                }
+                if (inFavorites && event.key == Key.Menu) tiles.onMove(station.uuid) else vm.radioFavorites.toggle(station)
+                true
             },
     ) {
         Row(
@@ -187,7 +242,11 @@ private fun StationTile(vm: AppViewModel, station: RadioStation) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (favorite) Icon(Icons.Filled.Star, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            if (moving) {
+                Icon(Icons.Filled.OpenWith, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            } else if (favorite) {
+                Icon(Icons.Filled.Star, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
