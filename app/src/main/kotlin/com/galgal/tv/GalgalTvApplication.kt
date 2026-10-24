@@ -22,7 +22,15 @@ class GalgalTvApplication : Application(), SingletonImageLoader.Factory {
     /** Current config file state; reloaded from the settings screen. */
     var config by mutableStateOf<ConfigState?>(null)
 
-    val server: ServerConfig? get() = (config as? ConfigState.Loaded)?.config?.server
+    val credentials by lazy { CredentialStore(this) }
+
+    /** Server from the config, signed in via the TV login (or file credentials for plain WebDAV). */
+    val server: ServerConfig?
+        get() {
+            val configServer = (config as? ConfigState.Loaded)?.config?.server ?: return null
+            val login = configServer.fileCredentials ?: credentials.forServer(configServer.serverRoot) ?: return null
+            return configServer.resolve(login)
+        }
     val httpClient by lazy { Nextcloud.httpClient { server } }
 
     override fun onCreate() {

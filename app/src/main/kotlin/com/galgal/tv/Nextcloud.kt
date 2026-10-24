@@ -6,13 +6,16 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Credentials
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
+
+data class LoginFlowSession(val loginUrl: String, val pollEndpoint: String, val pollToken: String)
 
 data class WebDavEntry(
     val path: String,
@@ -40,7 +43,7 @@ private val DIRECT_IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif",
 
 /**
  * Read-only WebDAV/Nextcloud access for the TV app – folder listing + URLs, the same protocol
- * galgal's `core-webdav` uses (no sync, no uploads, no login flow: credentials come from [AppConfig]).
+ * galgal's `core-webdav` uses (no sync, no uploads), plus Login Flow v2 for signing in on the TV.
  */
 object Nextcloud {
     private val plainClient = OkHttpClient()
@@ -60,7 +63,7 @@ object Nextcloud {
         }
         .build()
 
-    fun auth(account: ServerConfig): String = Credentials.basic(account.user, account.password)
+    fun auth(account: ServerConfig): String = okhttp3.Credentials.basic(account.user, account.password)
 
     fun davUrl(account: ServerConfig, path: String) = "${account.davBase}/${encodePath(path)}"
 
@@ -136,6 +139,51 @@ object Nextcloud {
             playUri = dav,
             playAuth = auth(account),
         )
+    }
+
+    /** Login Flow v2, step 1: the URL to open (QR code on the TV, login on the phone). */
+    suspend fun initiateLogin(serverRoot: String): LoginFlowSession = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url("$serverRoot/index.php/login/v2")
+            .post(FormBody.Builder().build())
+            .build()
+        plainClient.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "HTTP ${response.code} – stimmt die Server-Adresse in der Konfiguration?" }
+            val body = JSONObject(response.body?.string().orEmpty())
+            val poll = body.getJSONObject("poll")
+            LoginFlowSession(body.getString("login"), poll.getString("endpoint"), poll.getString("token"))
+        }
+    }
+
+    /** Login Flow v2, step 2: `null` = not finished yet, otherwise login name + app password. */
+    suspend fun pollLogin(session: LoginFlowSession): Credentials? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(session.pollEndpoint)
+            .post(FormBody.Builder().add("token", session.pollToken).build())
+            .build()
+        plainClient.newCall(request).execute().use { response ->
+            when {
+                response.code == 404 -> null
+                !response.isSuccessful -> error("HTTP ${response.code}")
+                else -> {
+                    val body = JSONObject(response.body?.string().orEmpty())
+                    Credentials(body.getString("loginName"), body.getString("appPassword"))
+                }
+            }
+        }
+    }
+
+    /** Logout: deletes the app password on the server too (best effort, it may already be revoked). */
+    suspend fun revokeAppPassword(account: ServerConfig) = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url("${account.serverRoot}/ocs/v2.php/core/apppassword")
+                .delete()
+                .header("OCS-APIRequest", "true")
+                .header("Authorization", auth(account))
+                .build()
+            plainClient.newCall(request).execute().close()
+        }
     }
 
     private fun extension(name: String) = name.substringAfterLast('.', "").lowercase()

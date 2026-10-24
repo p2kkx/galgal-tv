@@ -67,4 +67,5 @@ dependencies {
     implementation(libs.media3.datasource)
     implementation(libs.okhttp)
     implementation(libs.zxing.core)
+    implementation(libs.androidx.security.crypto)
 }

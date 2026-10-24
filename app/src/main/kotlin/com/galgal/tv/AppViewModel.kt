@@ -22,6 +22,7 @@ sealed class Screen(val id: String = "s${screenIds.incrementAndGet()}") {
     class Settings : Screen("settings")
     class Viewer(val items: List<Media>, val start: Int, val slideshow: Boolean, val origin: Screen) : Screen()
     class Player(val media: Media) : Screen()
+    class Login : Screen()
 }
 
 data class Listing(val entries: List<WebDavEntry>? = null, val error: String? = null, val loading: Boolean = false)
@@ -47,6 +48,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var preparing by mutableStateOf<String?>(null)
         private set
     private var prepareJob: Job? = null
+
+    /** Config is fine, but nobody has signed in on this TV yet. */
+    val needsLogin: Boolean
+        get() = config is ConfigState.Loaded && server == null
+
+    val configServer: ConfigServer?
+        get() = (config as? ConfigState.Loaded)?.config?.server
+
+    fun onLoggedIn(credentials: Credentials) {
+        val root = configServer?.serverRoot ?: return
+        app.credentials.save(root, credentials)
+        listings.clear()
+    }
+
+    fun logout() {
+        val current = server
+        app.credentials.clear()
+        listings.clear()
+        if (current != null) viewModelScope.launch { Nextcloud.revokeAppPassword(current) }
+    }
 
     val folders: List<FolderConfig>
         get() = (config as? ConfigState.Loaded)?.config?.folders.orEmpty()

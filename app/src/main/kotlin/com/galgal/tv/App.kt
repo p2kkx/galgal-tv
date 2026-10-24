@@ -71,6 +71,10 @@ fun App(vm: AppViewModel) {
                             Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical),
                         )
                     }
+                    is Screen.Login -> {
+                        BackHandler(onBack = ::close)
+                        Box(Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical)) { LoginContent(vm, ::close) }
+                    }
                     is Screen.Settings -> {
                         BackHandler(onBack = ::close)
                         Box(Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical)) { SettingsContent(vm, top) }
@@ -127,7 +131,7 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                 Icon(Icons.Filled.PhotoLibrary, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                 if (railFocused) {
                     Text(
-                        "Galgal",
+                        "galgal",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(start = 12.dp),
@@ -153,7 +157,9 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
             val screen = vm.rootScreen(selected)
             holder.SaveableStateProvider(screen.id) {
                 when (screen) {
-                    is Screen.Folder -> {
+                    is Screen.Folder -> if (vm.needsLogin) {
+                        LoginContent(vm)
+                    } else {
                         val title = vm.folders.firstOrNull { it.path == screen.path }?.name ?: screen.path
                         FolderContent(vm, screen, title)
                     }

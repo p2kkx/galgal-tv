@@ -14,7 +14,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,9 +32,7 @@ import kotlinx.coroutines.withContext
 
 const val EXAMPLE_CONFIG = """{
   "server": {
-    "url": "https://cloud.example.com",
-    "user": "alex",
-    "password": "App-Passwort aus Nextcloud"
+    "url": "https://cloud.example.com"
   },
   "folders": [
     { "name": "Kamera", "path": "SofortUpload/Camera" },
@@ -69,6 +70,9 @@ fun SettingsContent(vm: AppViewModel, screen: Screen) {
         item { SettingRow("Unterordner einbeziehen", if (prefs.slideshowRecursive) "Ja" else "Nein") { prefs.toggleSlideshowRecursive() } }
         item { SettingRow("Uhrzeit anzeigen", if (prefs.showClock) "Ja" else "Nein") { prefs.toggleShowClock() } }
 
+        item { Section("Konto") }
+        item { AccountRow(vm) }
+
         item { Section("Server & Ordner (Konfigurationsdatei)") }
         item { ConfigStatus(vm.config) }
         item { SettingRow("Konfiguration neu laden", "") { vm.reloadConfig() } }
@@ -83,13 +87,33 @@ fun SettingsContent(vm: AppViewModel, screen: Screen) {
         }
         item {
             Text(
-                "Galgal TV ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}",
+                "galgal tv ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
             )
         }
     }
+}
+
+@Composable
+private fun AccountRow(vm: AppViewModel) {
+    val server = vm.server
+    val configServer = vm.configServer
+    // Two presses: a stray OK on the remote should not sign the TV out.
+    var confirm by remember(server) { mutableStateOf(false) }
+    // One call site for all states, so the row keeps focus when logging out swaps its label.
+    val (label, value, action) = when {
+        configServer == null -> Triple("Anmelden", "erst Konfiguration anlegen", {})
+        configServer.fileCredentials != null -> Triple("Angemeldet über Konfigurationsdatei", configServer.user.orEmpty(), {})
+        server != null -> Triple(
+            if (confirm) "Wirklich abmelden? OK drücken" else "Abmelden",
+            server.user,
+            { if (confirm) vm.logout() else confirm = true },
+        )
+        else -> Triple("Anmelden", "QR-Code", { vm.push(Screen.Login()) })
+    }
+    SettingRow(label, value, onClick = action)
 }
 
 @Composable
@@ -136,7 +160,6 @@ private fun ConfigStatus(state: ConfigState?) {
             is ConfigState.Loaded -> {
                 val server = state.config.server
                 Text("Server: ${server.serverRoot}", color = color)
-                Text("Benutzer: ${server.user}", color = color)
                 Text("Ordner: " + state.config.folders.joinToString { "${it.name} (/${it.path})" }, color = color)
                 Text("Datei: ${state.file.absolutePath}", color = color, style = mono)
             }

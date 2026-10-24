@@ -1,4 +1,4 @@
-# Galgal TV
+# galgal tv
 
 Android-TV-Viewer für die Cloud-Fotos (Nextcloud/WebDAV) – Ableger von `../galgal`, aber eigenständig:
 kein Sync, kein Auto-Tagging, kein Editieren, keine lokalen Medien.
@@ -7,7 +7,8 @@ kein Sync, kein Auto-Tagging, kein Editieren, keine lokalen Medien.
 
 | Was | Wo |
 |---|---|
-| Server, Benutzer, App-Passwort, angezeigte Ordner | Konfigurationsdatei `galgal-tv.json` |
+| Server-URL, angezeigte Ordner | Konfigurationsdatei `galgal-tv.json` |
+| Anmeldung | am TV per QR-Code (Nextcloud Login Flow v2) |
 | Design (Dunkel/Hell/System), Kacheln pro Zeile, Sortierung, Diashow (Dauer, Zufall, Unterordner, Uhr) | am TV unter *Einstellungen* |
 
 ## Konfigurationsdatei
@@ -15,9 +16,7 @@ kein Sync, kein Auto-Tagging, kein Editieren, keine lokalen Medien.
 ```json
 {
   "server": {
-    "url": "https://cloud.example.com",
-    "user": "alex",
-    "password": "App-Passwort aus Nextcloud"
+    "url": "https://cloud.example.com"
   },
   "folders": [
     { "name": "Kamera", "path": "SofortUpload/Camera" },
@@ -26,8 +25,12 @@ kein Sync, kein Auto-Tagging, kein Editieren, keine lokalen Medien.
 }
 ```
 
-- `url`: Nextcloud-Basis-URL (→ `remote.php/dav/files/<user>`) oder eine volle WebDAV-URL mit `/remote.php/…`.
-  Reiner WebDAV-Server ohne Nextcloud: `"plainWebdav": true` (dann keine Server-Vorschaubilder).
+- `url`: Nextcloud-Basis-URL (→ `remote.php/dav/files/<login>`) oder eine volle WebDAV-URL mit `/remote.php/…`.
+- Kein Passwort in der Datei: Beim ersten Start zeigt der TV einen QR-Code, Anmeldung am Handy,
+  der TV bekommt ein eigenes App-Passwort (verschlüsselt im Android-Keystore, in Nextcloud unter
+  *Sicherheit → Geräte* widerrufbar). Abmelden unter *Einstellungen → Konto* widerruft es auch serverseitig.
+- Nur für reine WebDAV-Server ohne Nextcloud (kein Login Flow): `"plainWebdav": true` plus
+  `"user"`/`"password"` in `server` – dann im Klartext, und ohne Server-Vorschaubilder.
 - `folders`: Pfade relativ zum Benutzer-Root; als Text oder `{name, path}`. Fehlt die Liste → ganzer Root.
 
 Auf den TV bringen (App einmal gestartet haben, damit das Verzeichnis existiert):
