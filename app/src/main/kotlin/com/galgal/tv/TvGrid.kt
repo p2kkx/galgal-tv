@@ -109,6 +109,10 @@ fun TvGrid(
         focusKey(target)
     }
 
+    LaunchedEffect(screen.refocus) {
+        if (screen.refocus > 0) screen.lastFocused?.let { focusKey(it) }
+    }
+
     fun jump(direction: Int) {
         val current = entries.indexOfFirst { it.key == screen.lastFocused }.coerceAtLeast(0)
         val headers = entries.indices.filter { entries[it] is HeaderEntry }

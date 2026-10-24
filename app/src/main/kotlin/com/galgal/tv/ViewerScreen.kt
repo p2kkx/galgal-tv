@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
@@ -78,12 +79,16 @@ import androidx.compose.runtime.mutableFloatStateOf
  * Full-screen viewer. Remote: ◀/▶ previous/next, ▲/▼ rotate (temporary, this session only),
  * OK info overlay (videos: play), ⏯ slideshow on/off, 1–9 zoom into that part of the image
  * (1 top left … 9 bottom right), CH+/CH− zoom in/out (unzoomed: CH+ zooms into the middle),
- * 0 or Back zooms out, Back closes.
+ * while zoomed ◀▶▲▼ move the visible part, 0 or Back zooms out, Back closes.
  */
 @Composable
 fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
-    val items = screen.items
     val prefs = vm.prefs
+    val items = remember(prefs.hidden) { screen.items.filterNot { it.key in prefs.hidden } }
+    if (items.isEmpty()) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
     var index by rememberSaveable { mutableIntStateOf(screen.start) }
     var slideshow by rememberSaveable { mutableStateOf(screen.slideshow) }
     var showInfo by remember { mutableStateOf(false) }
@@ -93,12 +98,19 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
     /** Number key 1–9 the image is zoomed to, null = whole image; reset on every image change. */
     var zoomCell by remember { mutableStateOf<Int?>(null) }
     var zoomFactor by remember { mutableFloatStateOf(prefs.digitZoomPercent / 100f) }
+    /** Point of the shown image (0..1 each axis) that stays in place when zooming; moved by the D-pad. */
+    var pivot by remember { mutableStateOf(cellPivot(5)) }
     LaunchedEffect(index) {
         zoomCell = null
         zoomFactor = prefs.digitZoomPercent / 100f
     }
 
-    LaunchedEffect(index) { screen.origin.lastFocused = items[index].key }
+    // Hiding the current image (yellow) shows the next one in its place; at the end the previous.
+    LaunchedEffect(items.size) { index = index.coerceIn(items.indices) }
+    LaunchedEffect(current.key) {
+        screen.currentKey = current.key
+        screen.origin.lastFocused = current.key
+    }
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(hint) {
         if (hint != null) {
@@ -144,13 +156,14 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
 
     fun zoomTo(cell: Int) {
         if (current.isVideo) return
-        if (zoomCell == cell) {
+        if (zoomCell == cell && pivot == cellPivot(cell)) {
             zoomCell = null
             return
         }
         if (zoomCell == null) zoomFactor = prefs.digitZoomPercent / 100f
         zoomCell = cell
-        hint = (if (slideshow) "Diashow pausiert · " else "") + "Zoom ${(zoomFactor * 100).roundToInt()} % · CH+/CH− ändern · 0 zurück"
+        pivot = cellPivot(cell)
+        hint = (if (slideshow) "Diashow pausiert · " else "") + "Zoom ${(zoomFactor * 100).roundToInt()} % · ◀▶▲▼ verschieben · CH+/CH− ändern · 0 zurück"
         slideshow = false
     }
 
@@ -168,6 +181,15 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
         hint = "Zoom ${(zoomFactor * 100).roundToInt()} %"
     }
 
+    /**
+     * D-pad while zoomed: shift the visible part by about a third of the screen. Moving the pivot
+     * by d moves the view by d·(1 − 1/zoom) of the image, and 0..1 keeps it inside the image.
+     */
+    fun pan(dx: Int, dy: Int) {
+        val step = 1f / (3f * (zoomFactor - 1f))
+        pivot = Offset((pivot.x + dx * step).coerceIn(0f, 1f), (pivot.y + dy * step).coerceIn(0f, 1f))
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -183,10 +205,12 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
                 when (event.key) {
                     Key.ChannelUp, Key.PageUp, Key.Plus, Key.NumPadAdd -> { changeZoom(+0.25f); true }
                     Key.ChannelDown, Key.PageDown, Key.Minus, Key.NumPadSubtract -> { changeZoom(-0.25f); true }
-                    Key.DirectionLeft, Key.MediaPrevious, Key.MediaRewind -> { step(-1); true }
-                    Key.DirectionRight, Key.MediaNext, Key.MediaFastForward -> { step(+1); true }
-                    Key.DirectionUp -> { rotate(90); true }
-                    Key.DirectionDown -> { rotate(-90); true }
+                    Key.DirectionLeft -> { if (zoomCell != null) pan(-1, 0) else step(-1); true }
+                    Key.DirectionRight -> { if (zoomCell != null) pan(+1, 0) else step(+1); true }
+                    Key.DirectionUp -> { if (zoomCell != null) pan(0, -1) else rotate(90); true }
+                    Key.DirectionDown -> { if (zoomCell != null) pan(0, +1) else rotate(-90); true }
+                    Key.MediaPrevious, Key.MediaRewind -> { step(-1); true }
+                    Key.MediaNext, Key.MediaFastForward -> { step(+1); true }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                         if (current.isVideo) {
                             slideshow = false
@@ -207,7 +231,7 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
             },
     ) {
         Crossfade(targetState = index, animationSpec = tween(if (slideshow) 900 else 250), label = "viewer") { shown ->
-            val media = items[shown]
+            val media = items.getOrNull(shown) ?: return@Crossfade
             val rotation = vm.rotations[media.key] ?: 0
             RotatedImage(
                 media,
@@ -215,6 +239,7 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
                 zoomPanMillis = if (slideshow && prefs.zoomPan && rotation == 0 && !media.isVideo) prefs.slideshowSeconds * 1000 else 0,
                 zoomCell = if (shown == index) zoomCell else null,
                 zoomFactor = zoomFactor,
+                pivot = pivot,
             )
         }
 
@@ -289,15 +314,12 @@ private const val ZOOM_IN = 0.12f
  * screen and pan over the cropped part once within the interval, so nothing stays unseen.
  */
 @Composable
-private fun RotatedImage(media: Media, rotation: Int, zoomPanMillis: Int = 0, zoomCell: Int? = null, zoomFactor: Float = 1f) {
+private fun RotatedImage(media: Media, rotation: Int, zoomPanMillis: Int = 0, zoomCell: Int? = null, zoomFactor: Float = 1f, pivot: Offset = cellPivot(5)) {
     val animated by animateFloatAsState(rotation.toFloat(), label = "rotation")
     var intrinsic by remember(media.key) { mutableStateOf(Size.Unspecified) }
     val cellScale by animateFloatAsState(if (zoomCell != null) zoomFactor else 1f, label = "cellZoom")
-    // Last chosen cell stays the pivot while zooming back out.
-    var pivotCell by remember(media.key) { mutableIntStateOf(5) }
-    LaunchedEffect(zoomCell) { zoomCell?.let { pivotCell = it } }
-    val pivotX by animateFloatAsState(((pivotCell - 1) % 3) / 2f, label = "pivotX")
-    val pivotY by animateFloatAsState(((pivotCell - 1) / 3) / 2f, label = "pivotY")
+    val pivotX by animateFloatAsState(pivot.x, label = "pivotX")
+    val pivotY by animateFloatAsState(pivot.y, label = "pivotY")
     val progress = remember(media.key) { Animatable(0f) }
     // Random start edge per image, like the screensaver.
     val direction = remember(media.key) { if (Random.nextBoolean()) 1f else -1f }
@@ -375,6 +397,9 @@ private fun RotatedImage(media: Media, rotation: Int, zoomPanMillis: Int = 0, zo
         }
     }
 }
+
+/** Pivot for number key 1–9: 1 top left, 5 middle, 9 bottom right of the shown image. */
+private fun cellPivot(cell: Int) = Offset(((cell - 1) % 3) / 2f, ((cell - 1) / 3) / 2f)
 
 @Composable
 private fun InfoOverlay(media: Media, index: Int, count: Int) {

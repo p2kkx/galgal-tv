@@ -32,6 +32,7 @@ import java.util.Date
 private val Red = Color(0xFFE53935)
 private val Green = Color(0xFF43A047)
 private val Blue = Color(0xFF1E88E5)
+private val Yellow = Color(0xFFFDD835)
 
 /** Key reference: the coloured keys first, then the rest per screen. */
 @Composable
@@ -51,12 +52,15 @@ fun InfoContent() {
         item { KeyRow("Grün", "Zuletzt gehörten Sender starten / Radio stoppen", Green) }
         item { KeyRow("Blau", "Aktuellen Song im Radio merken", Blue) }
         item { KeyRow("Blau lang", "Liste der gemerkten Songs (dort OK lang: Song löschen)", Blue) }
+        item { KeyRow("Gelb", "Gewähltes Bild dauerhaft ausblenden (Albenübersicht, Bildansicht, Diashow)", Yellow) }
+        item { KeyRow("Gelb lang", "Auf einer Galerie im Menü: ausgeblendete Bilder wieder einblenden", Yellow) }
 
         item { InfoSection("Bildansicht & Diashow") }
         item { KeyRow("Links / Rechts", "Vorheriges / nächstes Bild") }
         item { KeyRow("Hoch / Runter", "Bild drehen") }
         item { KeyRow("1–9", "In diesen Bildbereich zoomen, 0 zurück") }
         item { KeyRow("CH+ / CH−", "Zoomen") }
+        item { KeyRow("Pfeile (gezoomt)", "Bildausschnitt verschieben") }
         item { KeyRow("Play / Pause", "Diashow starten / anhalten") }
         item { KeyRow("OK / Menü", "Bildinfo ein / aus, bei Videos abspielen") }
 

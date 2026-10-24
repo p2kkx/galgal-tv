@@ -50,6 +50,8 @@ die Originale geladen (Coil-Disk-Cache, 1 GB).
 |---|---|---|
 | überall | Grün | zuletzt gehörten Sender starten / Radio stoppen |
 | überall | Rot | Bildschirm aus (Radio läuft weiter); jede Taste schaltet ihn wieder an |
+| Raster / Viewer | Gelb | gewähltes Bild dauerhaft ausblenden (nur auf diesem TV, auch in Diashows) |
+| Galerie in der Seitenleiste | Gelb lange drücken | alle ausgeblendeten Bilder dieser Galerie wieder einblenden |
 | Raster | Steuerkreuz / OK | navigieren / öffnen |
 | Raster | ⏯ | Diashow ab fokussiertem Bild bzw. über fokussierten Ordner |
 | Raster | CH+/CH−, ⏪/⏩, Bild↑/↓ | zum vorherigen/nächsten Monat springen |
@@ -60,6 +62,7 @@ die Originale geladen (Coil-Disk-Cache, 1 GB).
 | Viewer | ⏯ | Diashow an/aus |
 | Viewer | 1–9 | in diesen Bildbereich zoomen (1 oben links … 9 unten rechts; Stärke in den Einstellungen) |
 | Viewer | CH+/CH− | Zoom stärker/schwächer (ungezoomt: CH+ zoomt in die Bildmitte) |
+| Viewer (gezoomt) | ◀ ▶ ▲ ▼ | Bildausschnitt verschieben |
 | Viewer (gezoomt) | 0 / Zurück | Zoom aufheben |
 | Radio | OK | Sender spielen, auf laufendem Sender: stoppen |
 | Radio | OK lange drücken, Menü, Info | Sender als Favorit merken/entfernen (Favoriten stehen ganz oben) |

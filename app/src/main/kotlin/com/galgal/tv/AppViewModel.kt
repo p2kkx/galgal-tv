@@ -2,6 +2,7 @@ package com.galgal.tv
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +20,8 @@ private val screenIds = AtomicInteger()
 /** Navigation entries. [lastFocused] is the grid key focus returns to when the screen is shown again. */
 sealed class Screen(val id: String = "s${screenIds.incrementAndGet()}") {
     var lastFocused by mutableStateOf<String?>(null)
+    /** Bumped to make the grid focus [lastFocused] again, e.g. after its tile was hidden. */
+    var refocus by mutableIntStateOf(0)
 
     class Folder(val sourceId: String, val path: String, val title: String) : Screen() {
         val listingKey get() = "$sourceId|$path"
@@ -27,7 +30,10 @@ sealed class Screen(val id: String = "s${screenIds.incrementAndGet()}") {
     class Radio : Screen("radio")
     class Info : Screen("info")
     class Songs : Screen("songs")
-    class Viewer(val items: List<Media>, val start: Int, val slideshow: Boolean, val origin: Screen) : Screen()
+    class Viewer(val items: List<Media>, val start: Int, val slideshow: Boolean, val origin: Screen) : Screen() {
+        /** [Media.key] on screen, for the yellow key. */
+        var currentKey by mutableStateOf<String?>(null)
+    }
     class Player(val media: Media) : Screen()
 }
 
@@ -129,7 +135,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun mediaOf(sourceId: String, entries: List<WebDavEntry>): List<Media> {
         val share = share(sourceId) ?: return emptyList()
-        return sortMedia(entries.filter(Nextcloud::isMedia).map { Nextcloud.toMedia(share, it) })
+        val hidden = prefs.hidden
+        return sortMedia(entries.filter(Nextcloud::isMedia).map { Nextcloud.toMedia(share, it) }.filterNot { it.key in hidden })
     }
 
     fun openViewer(items: List<Media>, index: Int, origin: Screen) {
@@ -273,6 +280,48 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Long blue key: the saved songs, unless they are shown already. */
     fun showSavedSongs() {
         if (stack.lastOrNull() !is Screen.Songs) push(Screen.Songs())
+    }
+
+    /** True while focus is in the left rail of the root screen. */
+    var railFocused by mutableStateOf(false)
+
+    /** Yellow key: hide the image on screen (viewer) or the focused tile (grid) for good. */
+    fun hideFocused() {
+        val top = stack.lastOrNull()
+        val screen = top ?: rootScreen(currentRootKey()).takeIf { !railFocused }
+        val key = when (screen) {
+            is Screen.Viewer -> screen.currentKey
+            is Screen.Folder -> screen.lastFocused
+            else -> null
+        }
+        if (screen == null || key == null || key.startsWith("dir:") || key.startsWith("h:")) {
+            notice = Notice("Gelb blendet das gewählte Bild aus")
+            return
+        }
+        if (screen is Screen.Folder) {
+            // Keep the focus in place: on the next tile, or the previous one at the end.
+            val media = listings[screen.listingKey]?.entries?.let { mediaOf(screen.sourceId, it) }.orEmpty()
+            val i = media.indexOfFirst { it.key == key }
+            screen.lastFocused = (media.getOrNull(i + 1) ?: media.getOrNull(i - 1))?.key
+            screen.refocus++
+        }
+        prefs.hide(key)
+        notice = Notice("Ausgeblendet: ${key.substringAfterLast('/')} · Galerie im Menü, Gelb lang: zurückholen")
+    }
+
+    /** Long yellow on a gallery: show its hidden media again. */
+    fun unhideGallery() {
+        val root = roots.firstOrNull { it.key == currentRootKey() }
+        if (stack.isNotEmpty() || root == null) {
+            notice = Notice("Zum Zurückholen Galerie im Menü wählen und Gelb lang drücken")
+            return
+        }
+        val dir = root.path.trim('/')
+        val count = prefs.unhide { key ->
+            val path = key.substringAfter('|')
+            key.substringBefore('|') == root.sourceId && (dir.isEmpty() || path == dir || path.startsWith("$dir/"))
+        }
+        notice = Notice(if (count == 0) "Keine ausgeblendeten Bilder in ${rootLabel(root)}" else "$count ausgeblendete Bilder wieder eingeblendet")
     }
 
     fun cancelPreparing() {

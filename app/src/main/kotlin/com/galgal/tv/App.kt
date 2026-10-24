@@ -131,7 +131,7 @@ fun App(vm: AppViewModel) {
 private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
     val selected = vm.currentRootKey()
     val railRequesters = remember { HashMap<String, FocusRequester>() }
-    var railFocused by remember { mutableStateOf(false) }
+    val railFocused = vm.railFocused
     val railWidth by animateDpAsState(if (railFocused) 260.dp else 84.dp, label = "rail")
 
     fun requesterFor(key: String) = railRequesters.getOrPut(key) { FocusRequester() }
@@ -146,7 +146,7 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                 .width(railWidth)
                 .fillMaxHeight()
                 .background(MaterialTheme.colorScheme.surface)
-                .onFocusChanged { railFocused = it.hasFocus }
+                .onFocusChanged { vm.railFocused = it.hasFocus }
                 .focusProperties { enter = { requesterFor(selected) } }
                 .focusGroup()
                 .padding(vertical = SafeVertical, horizontal = 12.dp),

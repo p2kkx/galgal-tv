@@ -24,10 +24,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private var blueLongPressed = false
+    private var yellowLongPressed = false
 
     /**
      * App-wide keys, before any screen sees them: green = last radio station on/off, red = screen
-     * off, blue = save the radio's current song (held: list of saved songs). While the screen is
+     * off, blue = save the radio's current song (held: list of saved songs), yellow = hide the
+     * selected image (held, on a gallery in the rail: show its hidden images again). While the screen is
      * off every key only turns it back on.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -49,6 +51,17 @@ class MainActivity : ComponentActivity() {
                         vm.showSavedSongs()
                     }
                     event.action == KeyEvent.ACTION_UP && !blueLongPressed -> vm.saveCurrentSong()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_PROG_YELLOW -> {
+                when {
+                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 -> yellowLongPressed = false
+                    event.action == KeyEvent.ACTION_DOWN && !yellowLongPressed -> {
+                        yellowLongPressed = true
+                        vm.unhideGallery()
+                    }
+                    event.action == KeyEvent.ACTION_UP && !yellowLongPressed -> vm.hideFocused()
                 }
                 return true
             }

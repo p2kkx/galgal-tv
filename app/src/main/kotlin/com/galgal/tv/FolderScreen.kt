@@ -33,7 +33,7 @@ fun FolderContent(vm: AppViewModel, screen: Screen.Folder, title: String, modifi
     LaunchedEffect(screen.listingKey) { vm.load(screen) }
     val listing = vm.listings[screen.listingKey] ?: Listing(loading = true)
     val entries = listing.entries.orEmpty()
-    val media = remember(entries, vm.prefs.newestFirst) { vm.mediaOf(screen.sourceId, entries) }
+    val media = remember(entries, vm.prefs.newestFirst, vm.prefs.hidden) { vm.mediaOf(screen.sourceId, entries) }
     val gridEntries = remember(entries, media) {
         entries.filter { it.isDirectory }
             .sortedBy { it.name.lowercase() }

@@ -38,6 +38,23 @@ class Prefs(context: Context) {
     var zoomPan by mutableStateOf(sp.getBoolean("zoom_pan", true))
         private set
 
+    /** Media hidden with the yellow key ([Media.key]s), left out everywhere on this TV. */
+    var hidden by mutableStateOf(sp.getStringSet("hidden", null).orEmpty().toSet())
+        private set
+
+    fun hide(key: String) {
+        hidden = hidden + key
+        sp.edit().putStringSet("hidden", hidden).apply()
+    }
+
+    /** Shows the hidden media matching [filter] again; returns how many. */
+    fun unhide(filter: (String) -> Boolean): Int {
+        val back = hidden.filter(filter)
+        hidden = hidden - back.toSet()
+        sp.edit().putStringSet("hidden", hidden).apply()
+        return back.size
+    }
+
     /** Config values for settings never touched on the TV (an explicit choice on the TV wins). */
     fun applyDefaults(defaults: SettingDefaults) {
         if (!sp.contains("slideshow_seconds")) defaults.slideshowSeconds?.let { slideshowSeconds = it }
