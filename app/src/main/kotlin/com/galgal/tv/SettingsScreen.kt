@@ -67,7 +67,7 @@ fun SettingsContent(vm: AppViewModel, screen: Screen) {
         item { SettingRow("Uhrzeit anzeigen", if (prefs.showClock) "Ja" else "Nein") { prefs.toggleShowClock() } }
 
         item { Section("Freigaben (Konfigurationsdatei)") }
-        item { ConfigStatus(vm.config) }
+        item { ConfigStatus(vm, vm.config) }
         item { SettingRow("Konfiguration neu laden", "") { vm.reloadConfig() } }
         item {
             SettingRow("Bild-Cache leeren", "") {
@@ -119,7 +119,7 @@ private fun SettingRow(label: String, value: String, requester: FocusRequester? 
 }
 
 @Composable
-private fun ConfigStatus(state: ConfigState?) {
+private fun ConfigStatus(vm: AppViewModel, state: ConfigState?) {
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
     Column(
         Modifier
@@ -134,7 +134,7 @@ private fun ConfigStatus(state: ConfigState?) {
                 state.config.roots.forEach { root ->
                     val share = state.config.shares.first { it.id == root.sourceId }
                     Text(
-                        "${root.name}: ${share.serverUrl.substringAfter("://")}/s/${share.token}" +
+                        "${vm.rootLabel(root)}: ${share.serverUrl.substringAfter("://")}/s/${share.token}" +
                             (if (root.path.isNotEmpty()) " › ${root.path}" else "") +
                             (if (share.password.isNotEmpty()) " 🔒" else ""),
                         color = color,

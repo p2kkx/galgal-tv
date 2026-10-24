@@ -59,4 +59,16 @@ die Originale geladen (Coil-Disk-Cache, 1 GB).
 
 ## Bauen
 
-Siehe `~/.claude/skills/android-dev` – `gradle :app:assembleDebug`, APK unter `app/build/outputs/apk/debug/`.
+Siehe `~/.claude/skills/android-dev`. Release (R8, signiert, ~2,5 MB, Kaltstart ~1,7 s statt ~15 s im Debug):
+
+```
+gradle :app:assembleRelease   # → app/build/outputs/apk/release/app-release.apk
+```
+
+Signiert wird mit `keystore.properties` (gitignored), die auf `~/.android/galgal-tv-release.jks` zeigt.
+Den Keystore sichern – ohne ihn lassen sich Updates nicht über die installierte App installieren.
+Fehlt die Datei, bleibt der Release-Build unsigniert. Debug und Release haben verschiedene Signaturen:
+Wechsel nur per `adb uninstall com.galgal.tv` (TV-Einstellungen der App gehen dabei verloren).
+
+Startbildschirm: Im cleanyourtv-Launcher steht galgal tv im Dock (`~/projects/cleanyourtv`,
+`dock_apps` in `launcher/app/src/main/res/values/config.xml`, dann `work/install-launcher.sh`).

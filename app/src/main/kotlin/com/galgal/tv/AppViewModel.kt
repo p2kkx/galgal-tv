@@ -54,8 +54,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun share(sourceId: String): Share? = app.shares.firstOrNull { it.id == sourceId }
 
+    /** Share id → folder name reported by Nextcloud, see [rootLabel]. */
+    private val shareNames = mutableStateMapOf<String, String>()
+
+    /** Config `name:` (or subfolder), else the share's Nextcloud folder name, else "Freigabe N". */
+    fun rootLabel(root: RootConfig): String = root.name ?: shareNames[root.sourceId] ?: root.fallbackName
+
+    private fun loadShareNames() {
+        app.shares.filter { it.id !in shareNames }.forEach { share ->
+            viewModelScope.launch { Nextcloud.displayName(share)?.let { shareNames[share.id] = it } }
+        }
+    }
+
+    init {
+        loadShareNames()
+    }
+
     fun rootScreen(key: String): Screen = rootScreens.getOrPut(key) {
-        roots.firstOrNull { it.key == key }?.let { Screen.Folder(it.sourceId, it.path, it.name) } ?: Screen.Settings()
+        roots.firstOrNull { it.key == key }?.let { Screen.Folder(it.sourceId, it.path, rootLabel(it)) } ?: Screen.Settings()
     }
 
     fun currentRootKey(): String =
@@ -73,6 +89,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         app.reloadConfig()
         listings.clear()
         rootScreens.clear()
+        shareNames.clear()
+        loadShareNames()
     }
 
     fun load(folder: Screen.Folder, force: Boolean = false) {

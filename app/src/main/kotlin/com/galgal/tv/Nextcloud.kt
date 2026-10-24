@@ -87,6 +87,34 @@ object Nextcloud {
         }
     }
 
+    /** The share's folder name as Nextcloud shows it (`displayname` of the share root), `null` if unknown. */
+    suspend fun displayName(source: Share): String? = withContext(Dispatchers.IO) {
+        val body = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/></d:prop></d:propfind>"""
+        val request = Request.Builder()
+            .url("${source.davBase}/")
+            .method("PROPFIND", body.toRequestBody("application/xml".toMediaTypeOrNull()))
+            .header("Depth", "0")
+            .header("Authorization", source.auth)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .build()
+        runCatching {
+            plainClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val parser = Xml.newPullParser()
+                parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+                parser.setInput(StringReader(response.body?.string().orEmpty()))
+                var name: String? = null
+                while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                    if (parser.eventType == XmlPullParser.START_TAG && parser.name == "displayname") {
+                        name = parser.nextText().trim().ifEmpty { null }
+                        break
+                    }
+                }
+                name
+            }
+        }.getOrNull()
+    }
+
     /**
      * All media below [path] (depth-1 PROPFIND per folder, so it works on servers that refuse
      * `Depth: infinity`). For "slideshow including subfolders"; stops at [limit] items.

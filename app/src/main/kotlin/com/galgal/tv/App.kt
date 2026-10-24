@@ -141,7 +141,7 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 vm.roots.forEach { root ->
-                    RailItem(Icons.Filled.Folder, root.name, root.key == selected, railFocused, requesterFor(root.key)) {
+                    RailItem(Icons.Filled.Folder, vm.rootLabel(root), root.key == selected, railFocused, requesterFor(root.key)) {
                         vm.selectedRoot = root.key
                     }
                 }
@@ -154,7 +154,11 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
             val screen = vm.rootScreen(selected)
             holder.SaveableStateProvider(screen.id) {
                 when (screen) {
-                    is Screen.Folder -> FolderContent(vm, screen, screen.title)
+                    is Screen.Folder -> FolderContent(
+                        vm,
+                        screen,
+                        vm.roots.firstOrNull { it.key == selected }?.let(vm::rootLabel) ?: screen.title,
+                    )
                     else -> SettingsContent(vm, screen)
                 }
             }

@@ -9,3 +9,5 @@ dist/
 /config/galgal-tv.yaml
 .*.swp
 .kotlin/
+keystore.properties
+*.jks

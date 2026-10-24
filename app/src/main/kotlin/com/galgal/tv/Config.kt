@@ -33,7 +33,12 @@ data class AppConfig(
     val defaults: SettingDefaults,
 )
 
-data class RootConfig(val name: String, val sourceId: String, val path: String) {
+/**
+ * One side bar entry. [name] is set when the config names it (`name:`) or points into a
+ * subfolder; otherwise the share's own folder name from Nextcloud is used (see
+ * `AppViewModel.rootLabel`), with [fallbackName] until that is known.
+ */
+data class RootConfig(val name: String?, val fallbackName: String, val sourceId: String, val path: String) {
     val key: String get() = "$sourceId|$path"
 }
 
@@ -93,9 +98,9 @@ object ConfigLoader {
                     name != null && folders.size > 1 -> "$name · ${folder.substringAfterLast('/')}"
                     name != null -> name
                     folder.isNotEmpty() -> folder.substringAfterLast('/')
-                    else -> "Freigabe ${i + 1}"
+                    else -> null
                 }
-                roots += RootConfig(label, share.id, folder)
+                roots += RootConfig(label, "Freigabe ${i + 1}", share.id, folder)
             }
             share
         }
