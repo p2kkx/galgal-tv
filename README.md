@@ -57,7 +57,7 @@ die Originale geladen (Coil-Disk-Cache, 1 GB).
 | Viewer | OK | Info einblenden (Video: abspielen) |
 | Viewer | ⏯ | Diashow an/aus |
 | Radio | OK | Sender spielen, auf laufendem Sender: stoppen |
-| Radio | Menü / Info | Sender als Favorit merken/entfernen |
+| Radio | OK lange drücken, Menü, Info | Sender als Favorit merken/entfernen (Favoriten stehen ganz oben) |
 
 Unten in der Seitenleiste stehen drei Icons: Diashow über alle Alben (gemischt, mit
 Unterordnern je nach Einstellung), Radio und Einstellungen.

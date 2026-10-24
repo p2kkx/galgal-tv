@@ -78,7 +78,7 @@ object RadioBrowser {
 
     suspend fun popular(countryCode: String = "DE", limit: Int = 300) = stations("countrycode=$countryCode&limit=$limit")
 
-    suspend fun search(name: String) = stations("name=${URLEncoder.encode(name, "UTF-8")}&limit=200")
+    suspend fun search(name: String) = stations("name=${URLEncoder.encode(name, "UTF-8")}&limit=500")
 
     /** The directory ranks stations by plays; it asks clients to report them. */
     suspend fun countClick(station: RadioStation) {

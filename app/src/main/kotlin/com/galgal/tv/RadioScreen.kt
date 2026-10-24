@@ -54,7 +54,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.runtime.withFrameNanos
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 
 /**
  * Internet radio from radio-browser.info: favourites, search, most played German stations.
@@ -77,7 +79,7 @@ fun RadioContent(vm: AppViewModel) {
             Column(Modifier.weight(1f)) {
                 Text("Radio", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
                 Text(
-                    "OK spielt · OK auf laufendem Sender stoppt · Menü/Info: Favorit",
+                    "OK spielt/stoppt · OK lange drücken (oder Menü): Favorit ★",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -97,8 +99,8 @@ fun RadioContent(vm: AppViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.weight(1f),
         ) {
+            if (favorites.isNotEmpty()) section("★ Favoriten", "fav", StationList(favorites.toList()), vm)
             vm.radioResults?.let { section("Suche: ${vm.radioQuery}", "search", it, vm) }
-            if (favorites.isNotEmpty()) section("Favoriten", "fav", StationList(favorites.toList()), vm)
             section("Beliebt in Deutschland", "popular", vm.radioPopular, vm)
         }
     }
@@ -107,10 +109,9 @@ fun RadioContent(vm: AppViewModel) {
         SearchDialog(
             initial = vm.radioQuery,
             onDismiss = { searching = false },
-            onSearch = {
+            onQuery = {
                 vm.radioQuery = it
                 vm.searchRadio(it)
-                searching = false
             },
         )
     }
@@ -143,6 +144,7 @@ private fun StationTile(vm: AppViewModel, station: RadioStation) {
     val favorite = station in vm.radioFavorites
     FocusBox(
         onClick = { vm.toggleStation(station) },
+        onLongClick = { vm.radioFavorites.toggle(station) },
         focusScale = 1.04f,
         focusedBackground = MaterialTheme.colorScheme.secondaryContainer,
         modifier = Modifier
@@ -233,15 +235,35 @@ fun StationLogo(station: RadioStation, sizeDp: Int) {
     }
 }
 
+/**
+ * Search box with the on-screen keyboard opened right away. Searches while typing (the TV keyboard's
+ * action key differs between IMEs, so nothing depends on it); any action key or Back closes it.
+ */
 @Composable
-private fun SearchDialog(initial: String, onDismiss: () -> Unit, onSearch: (String) -> Unit) {
+private fun SearchDialog(initial: String, onDismiss: () -> Unit, onQuery: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(text) {
+        if (text == initial) return@LaunchedEffect
+        delay(500)
+        onQuery(text)
+    }
     Dialog(onDismissRequest = onDismiss) {
+        // The dialog has its own window: the keyboard controller must come from inside it.
+        val keyboard = LocalSoftwareKeyboardController.current
         LaunchedEffect(Unit) {
-            runCatching { focus.requestFocus() }
-            keyboard?.show()
+            repeat(10) {
+                withFrameNanos { }
+                if (runCatching { focus.requestFocus() }.isSuccess) {
+                    delay(100)
+                    keyboard?.show()
+                    return@LaunchedEffect
+                }
+            }
+        }
+        fun submit() {
+            onQuery(text)
+            onDismiss()
         }
         Column(
             Modifier
@@ -249,7 +271,7 @@ private fun SearchDialog(initial: String, onDismiss: () -> Unit, onSearch: (Stri
                 .padding(24.dp)
                 .width(520.dp),
         ) {
-            Text("Sender suchen (weltweit, nach Name)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text("Sender suchen (alle Sender weltweit, nach Name)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.size(12.dp))
             OutlinedTextField(
                 value = text,
@@ -257,8 +279,21 @@ private fun SearchDialog(initial: String, onDismiss: () -> Unit, onSearch: (Stri
                 singleLine = true,
                 placeholder = { Text("z. B. SWR3, Klassik, Antenne") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch(text) }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                keyboardActions = KeyboardActions(
+                    onSearch = { submit() },
+                    onDone = { submit() },
+                    onGo = { submit() },
+                    onSend = { submit() },
+                    onNext = { submit() },
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus)
+                    .onPreviewKeyEvent { event ->
+                        val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+                        if (enter && event.type == KeyEventType.KeyUp) submit()
+                        enter
+                    },
             )
         }
     }
