@@ -7,6 +7,8 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,6 +22,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -61,7 +65,7 @@ fun App(vm: AppViewModel) {
                 }
                 when (top) {
                     is Screen.Viewer -> ViewerScreen(vm, top, ::close)
-                    is Screen.Player -> PlayerScreen(top.media, ::close)
+                    is Screen.Player -> PlayerScreen(top.media, vm.radio, ::close)
                     is Screen.Folder -> {
                         BackHandler(onBack = ::close)
                         FolderContent(
@@ -71,7 +75,7 @@ fun App(vm: AppViewModel) {
                             Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical),
                         )
                     }
-                    is Screen.Settings -> {
+                    is Screen.Settings, is Screen.Radio -> {
                         BackHandler(onBack = ::close)
                         Box(Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical)) { SettingsContent(vm, top) }
                     }
@@ -97,7 +101,7 @@ fun App(vm: AppViewModel) {
 }
 
 /** Left rail (configured shares + settings) and the selected share's content. */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
     val selected = vm.currentRootKey()
@@ -146,8 +150,24 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                     }
                 }
             }
-            RailItem(Icons.Filled.Settings, "Einstellungen", selected == "settings", railFocused, requesterFor("settings")) {
-                vm.selectedRoot = "settings"
+            // Bottom row, icons only: side by side when the rail is open, stacked when it is narrow.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                RailIcon(Icons.Filled.Slideshow, vm.preparing == "all", requesterFor("slideshow")) {
+                    vm.startAllSlideshow(vm.rootScreen(selected))
+                }
+                RailIcon(
+                    Icons.Filled.Radio,
+                    selected == "radio",
+                    requesterFor("radio"),
+                    playing = vm.radio.station != null,
+                ) { vm.selectedRoot = "radio" }
+                RailIcon(Icons.Filled.Settings, selected == "settings", requesterFor("settings")) {
+                    vm.selectedRoot = "settings"
+                }
             }
         }
         Box(Modifier.weight(1f).padding(start = 24.dp, end = SafeHorizontal, top = SafeVertical)) {
@@ -159,9 +179,39 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                         screen,
                         vm.roots.firstOrNull { it.key == selected }?.let(vm::rootLabel) ?: screen.title,
                     )
+                    is Screen.Radio -> RadioContent(vm)
                     else -> SettingsContent(vm, screen)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RailIcon(
+    icon: ImageVector,
+    selected: Boolean,
+    requester: FocusRequester,
+    playing: Boolean = false,
+    onClick: () -> Unit,
+) {
+    FocusBox(
+        onClick = onClick,
+        requester = requester,
+        focusScale = 1.08f,
+        focusedBackground = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Box(
+            Modifier
+                .background(if (selected && !it) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                .padding(16.dp),
+        ) {
+            Icon(
+                icon,
+                null,
+                tint = if (selected || playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(28.dp),
+            )
         }
     }
 }

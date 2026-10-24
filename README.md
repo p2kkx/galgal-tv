@@ -56,6 +56,19 @@ die Originale geladen (Coil-Disk-Cache, 1 GB).
 | Viewer | ▲ ▼ | drehen (nur temporär, wird nicht gespeichert) |
 | Viewer | OK | Info einblenden (Video: abspielen) |
 | Viewer | ⏯ | Diashow an/aus |
+| Radio | OK | Sender spielen, auf laufendem Sender: stoppen |
+| Radio | Menü / Info | Sender als Favorit merken/entfernen |
+
+Unten in der Seitenleiste stehen drei Icons: Diashow über alle Alben (gemischt, mit
+Unterordnern je nach Einstellung), Radio und Einstellungen.
+
+## Radio
+
+Internetradio aus dem freien Verzeichnis [radio-browser.info](https://www.radio-browser.info):
+die meistgehörten deutschen Sender, Suche nach Namen (weltweit) und Favoriten (am TV gespeichert).
+DAB+ selbst kann der TV nicht empfangen, die DAB+-Programme gibt es aber praktisch alle als Stream.
+Das Radio läuft beim Blättern und in der Diashow weiter, pausiert während eines Videos und stoppt,
+sobald galgal tv verlassen wird.
 
 ## Bauen
 

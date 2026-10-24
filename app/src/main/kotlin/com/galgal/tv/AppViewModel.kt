@@ -10,6 +10,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 
 private val screenIds = AtomicInteger()
@@ -22,9 +24,13 @@ sealed class Screen(val id: String = "s${screenIds.incrementAndGet()}") {
         val listingKey get() = "$sourceId|$path"
     }
     class Settings : Screen("settings")
+    class Radio : Screen("radio")
     class Viewer(val items: List<Media>, val start: Int, val slideshow: Boolean, val origin: Screen) : Screen()
     class Player(val media: Media) : Screen()
 }
+
+/** Station list on the radio page; [stations] stays null until loaded. */
+data class StationList(val stations: List<RadioStation>? = null, val error: String? = null, val loading: Boolean = false)
 
 data class Listing(val entries: List<WebDavEntry>? = null, val error: String? = null, val loading: Boolean = false)
 
@@ -32,6 +38,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as GalgalTvApplication
     val prefs get() = app.prefs
     val config get() = app.config
+    val radio get() = app.radio
+    val radioFavorites get() = app.radioFavorites
 
     /** Pushed screens above the root (rail + content). */
     val stack = mutableStateListOf<Screen>()
@@ -71,11 +79,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rootScreen(key: String): Screen = rootScreens.getOrPut(key) {
-        roots.firstOrNull { it.key == key }?.let { Screen.Folder(it.sourceId, it.path, rootLabel(it)) } ?: Screen.Settings()
+        roots.firstOrNull { it.key == key }?.let { Screen.Folder(it.sourceId, it.path, rootLabel(it)) }
+            ?: if (key == "radio") Screen.Radio() else Screen.Settings()
     }
 
     fun currentRootKey(): String =
-        selectedRoot?.takeIf { it == "settings" || roots.any { r -> r.key == it } }
+        selectedRoot?.takeIf { it == "settings" || it == "radio" || roots.any { r -> r.key == it } }
             ?: roots.firstOrNull()?.key
             ?: "settings"
 
@@ -153,6 +162,74 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 preparing = null
             }
+        }
+    }
+
+    /** Slideshow over every configured album (with subfolders if enabled), mixed together. */
+    fun startAllSlideshow(origin: Screen) {
+        if (roots.isEmpty()) return
+        prepareJob?.cancel()
+        preparing = "all"
+        prepareJob = viewModelScope.launch {
+            try {
+                val media = roots.map { root ->
+                    async {
+                        val share = share(root.sourceId) ?: return@async emptyList()
+                        val entries = runCatching {
+                            if (prefs.slideshowRecursive) Nextcloud.listMediaRecursive(share, root.path)
+                            else Nextcloud.listFolder(share, root.path)
+                        }.getOrDefault(emptyList())
+                        mediaOf(root.sourceId, entries)
+                    }
+                }.awaitAll().flatten()
+                startSlideshow(if (prefs.shuffle) media else sortMedia(media), null, origin)
+            } finally {
+                preparing = null
+            }
+        }
+    }
+
+    var radioPopular by mutableStateOf(StationList())
+        private set
+    var radioResults by mutableStateOf<StationList?>(null)
+        private set
+    var radioQuery by mutableStateOf("")
+
+    fun loadRadioPopular(force: Boolean = false) {
+        if (!force && (radioPopular.stations != null || radioPopular.loading)) return
+        radioPopular = radioPopular.copy(loading = true, error = null)
+        viewModelScope.launch {
+            radioPopular = runCatching { RadioBrowser.popular() }.fold(
+                onSuccess = { StationList(it) },
+                onFailure = { StationList(radioPopular.stations, error = it.message ?: it.toString()) },
+            )
+        }
+    }
+
+    private var searchJob: Job? = null
+
+    fun searchRadio(query: String) {
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            radioResults = null
+            return
+        }
+        radioResults = StationList(loading = true)
+        searchJob = viewModelScope.launch {
+            radioResults = runCatching { RadioBrowser.search(query.trim()) }.fold(
+                onSuccess = { StationList(it) },
+                onFailure = { StationList(error = it.message ?: it.toString()) },
+            )
+        }
+    }
+
+    /** OK on a station: play it, or stop if it is already playing. */
+    fun toggleStation(station: RadioStation) {
+        if (radio.station?.uuid == station.uuid) {
+            radio.stop()
+        } else {
+            radio.play(station)
+            viewModelScope.launch { RadioBrowser.countClick(station) }
         }
     }
 

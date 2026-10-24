@@ -24,7 +24,7 @@ import androidx.media3.ui.PlayerView
 /** Full-screen video, streamed from WebDAV. Media3's controller handles D-pad and media keys itself. */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(media: Media, onClose: () -> Unit) {
+fun PlayerScreen(media: Media, radio: RadioPlayer, onClose: () -> Unit) {
     val context = LocalContext.current
     val currentOnClose = rememberUpdatedState(onClose)
     val player = remember(media.key) {
@@ -47,9 +47,11 @@ fun PlayerScreen(media: Media, onClose: () -> Unit) {
             }
         }
         player.addListener(listener)
+        radio.pauseForVideo()
         onDispose {
             player.removeListener(listener)
             player.release()
+            radio.resumeAfterVideo()
         }
     }
     BackHandler(onBack = onClose)

@@ -20,6 +20,12 @@ class MainActivity : ComponentActivity() {
             GalgalTvTheme(vm.prefs.theme) { App(vm) }
         }
     }
+
+    /** Radio only plays while galgal tv is on screen – it must not talk over other apps. */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) vm.radio.stop()
+    }
 }
 
 private val Purple = Color(0xFF8849DC)
