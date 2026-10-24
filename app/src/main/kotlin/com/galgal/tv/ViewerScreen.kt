@@ -77,7 +77,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 /**
  * Full-screen viewer. Remote: ◀/▶ previous/next, ▲/▼ rotate (temporary, this session only),
  * OK info overlay (videos: play), ⏯ slideshow on/off, 1–9 zoom into that part of the image
- * (1 top left … 9 bottom right; CH+/CH− then change the zoom, 0 or Back zooms out), Back closes.
+ * (1 top left … 9 bottom right), CH+/CH− zoom in/out (unzoomed: CH+ zooms into the middle),
+ * 0 or Back zooms out, Back closes.
  */
 @Composable
 fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
@@ -153,8 +154,17 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
         slideshow = false
     }
 
+    /** CH+/CH−: always zoom. Unzoomed, CH+ zooms into the middle; CH− below ~100 % zooms out. */
     fun changeZoom(delta: Float) {
-        zoomFactor = (zoomFactor + delta).coerceIn(1.1f, 5f)
+        if (zoomCell == null) {
+            if (delta > 0) zoomTo(5)
+            return
+        }
+        if (zoomFactor + delta < 1.1f) {
+            zoomCell = null
+            return
+        }
+        zoomFactor = (zoomFactor + delta).coerceAtMost(5f)
         hint = "Zoom ${(zoomFactor * 100).roundToInt()} %"
     }
 
@@ -170,15 +180,11 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
                     if (digit == 0) zoomCell = null else zoomTo(digit)
                     return@onKeyEvent true
                 }
-                if (zoomCell != null) {
-                    when (event.key) {
-                        Key.ChannelUp, Key.PageUp, Key.Plus, Key.NumPadAdd -> { changeZoom(+0.25f); return@onKeyEvent true }
-                        Key.ChannelDown, Key.PageDown, Key.Minus, Key.NumPadSubtract -> { changeZoom(-0.25f); return@onKeyEvent true }
-                    }
-                }
                 when (event.key) {
-                    Key.DirectionLeft, Key.MediaPrevious, Key.MediaRewind, Key.ChannelDown -> { step(-1); true }
-                    Key.DirectionRight, Key.MediaNext, Key.MediaFastForward, Key.ChannelUp -> { step(+1); true }
+                    Key.ChannelUp, Key.PageUp, Key.Plus, Key.NumPadAdd -> { changeZoom(+0.25f); true }
+                    Key.ChannelDown, Key.PageDown, Key.Minus, Key.NumPadSubtract -> { changeZoom(-0.25f); true }
+                    Key.DirectionLeft, Key.MediaPrevious, Key.MediaRewind -> { step(-1); true }
+                    Key.DirectionRight, Key.MediaNext, Key.MediaFastForward -> { step(+1); true }
                     Key.DirectionUp -> { rotate(90); true }
                     Key.DirectionDown -> { rotate(-90); true }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
