@@ -20,6 +20,7 @@ class GalgalTvApplication : Application(), SingletonImageLoader.Factory {
     val prefs by lazy { Prefs(this) }
     val radio by lazy { RadioPlayer(this) }
     val radioFavorites by lazy { RadioFavorites(this) }
+    val savedSongs by lazy { SavedSongs(this) }
 
     /** Current config file state; reloaded from the settings screen. */
     var config by mutableStateOf<ConfigState?>(null)

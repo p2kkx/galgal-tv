@@ -23,9 +23,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var blueLongPressed = false
+
     /**
      * App-wide keys, before any screen sees them: green = last radio station on/off, red = screen
-     * off. While the screen is off every key only turns it back on.
+     * off, blue = save the radio's current song (held: list of saved songs). While the screen is
+     * off every key only turns it back on.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (vm.screenOff) {
@@ -35,6 +38,18 @@ class MainActivity : ComponentActivity() {
         when (event.keyCode) {
             KeyEvent.KEYCODE_PROG_GREEN -> {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.toggleLastRadio()
+                return true
+            }
+            KeyEvent.KEYCODE_PROG_BLUE -> {
+                // Held keys repeat KeyDown; the first repeat counts as a long press.
+                when {
+                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 -> blueLongPressed = false
+                    event.action == KeyEvent.ACTION_DOWN && !blueLongPressed -> {
+                        blueLongPressed = true
+                        vm.showSavedSongs()
+                    }
+                    event.action == KeyEvent.ACTION_UP && !blueLongPressed -> vm.saveCurrentSong()
+                }
                 return true
             }
             KeyEvent.KEYCODE_PROG_RED -> {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Slideshow
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /** TV overscan-safe margins (Android TV design guidelines: 48 dp sides, 27 dp top/bottom). */
 private val SafeHorizontal = 48.dp
@@ -75,9 +77,15 @@ fun App(vm: AppViewModel) {
                             Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical),
                         )
                     }
-                    is Screen.Settings, is Screen.Radio -> {
+                    is Screen.Settings, is Screen.Radio, is Screen.Info, is Screen.Songs -> {
                         BackHandler(onBack = ::close)
-                        Box(Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical)) { SettingsContent(vm, top) }
+                        Box(Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical)) {
+                            when (top) {
+                                is Screen.Songs -> SongsContent(vm)
+                                is Screen.Info -> InfoContent()
+                                else -> SettingsContent(vm, top)
+                            }
+                        }
                     }
                 }
             }
@@ -96,6 +104,22 @@ fun App(vm: AppViewModel) {
                 Spacer(Modifier.width(16.dp))
                 Text("Diashow wird vorbereitet … (Zurück bricht ab)", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        vm.notice?.let { notice ->
+            LaunchedEffect(notice) {
+                delay(3000)
+                if (vm.notice === notice) vm.notice = null
+            }
+            Text(
+                notice.text,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = SafeVertical)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.extraLarge)
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+            )
         }
         if (vm.screenOff) Box(Modifier.fillMaxSize().background(Color.Black))
     }
@@ -169,6 +193,9 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                 RailIcon(Icons.Filled.Settings, selected == "settings", requesterFor("settings")) {
                     vm.selectedRoot = "settings"
                 }
+                RailIcon(Icons.Filled.Info, selected == "info", requesterFor("info")) {
+                    vm.selectedRoot = "info"
+                }
             }
         }
         Box(Modifier.weight(1f).padding(start = 24.dp, end = SafeHorizontal, top = SafeVertical)) {
@@ -181,6 +208,7 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                         vm.roots.firstOrNull { it.key == selected }?.let(vm::rootLabel) ?: screen.title,
                     )
                     is Screen.Radio -> RadioContent(vm)
+                    is Screen.Info -> InfoContent()
                     else -> SettingsContent(vm, screen)
                 }
             }

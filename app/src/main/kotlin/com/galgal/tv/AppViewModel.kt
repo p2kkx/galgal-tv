@@ -25,6 +25,8 @@ sealed class Screen(val id: String = "s${screenIds.incrementAndGet()}") {
     }
     class Settings : Screen("settings")
     class Radio : Screen("radio")
+    class Info : Screen("info")
+    class Songs : Screen("songs")
     class Viewer(val items: List<Media>, val start: Int, val slideshow: Boolean, val origin: Screen) : Screen()
     class Player(val media: Media) : Screen()
 }
@@ -40,6 +42,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val config get() = app.config
     val radio get() = app.radio
     val radioFavorites get() = app.radioFavorites
+    val savedSongs get() = app.savedSongs
 
     /** Pushed screens above the root (rail + content). */
     val stack = mutableStateListOf<Screen>()
@@ -80,11 +83,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun rootScreen(key: String): Screen = rootScreens.getOrPut(key) {
         roots.firstOrNull { it.key == key }?.let { Screen.Folder(it.sourceId, it.path, rootLabel(it)) }
-            ?: if (key == "radio") Screen.Radio() else Screen.Settings()
+            ?: when (key) {
+                "radio" -> Screen.Radio()
+                "info" -> Screen.Info()
+                else -> Screen.Settings()
+            }
     }
 
     fun currentRootKey(): String =
-        selectedRoot?.takeIf { it == "settings" || it == "radio" || roots.any { r -> r.key == it } }
+        selectedRoot?.takeIf { it in setOf("settings", "radio", "info") || roots.any { r -> r.key == it } }
             ?: roots.firstOrNull()?.key
             ?: "settings"
 
@@ -243,6 +250,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             radio.play(station)
             viewModelScope.launch { RadioBrowser.countClick(station) }
         }
+    }
+
+    /** Short message at the bottom of the screen, see [App]; a new instance restarts its timer. */
+    class Notice(val text: String)
+    var notice by mutableStateOf<Notice?>(null)
+
+    /** Blue key: note the song the radio is playing right now. */
+    fun saveCurrentSong() {
+        val station = radio.station
+        val title = radio.nowPlaying
+        notice = Notice(
+            when {
+                station == null -> "Es läuft kein Radio"
+                title == null -> "${station.name} sendet keinen Titel"
+                savedSongs.add(title, station.name) -> "Gespeichert: $title"
+                else -> "Schon gespeichert: $title"
+            },
+        )
+    }
+
+    /** Long blue key: the saved songs, unless they are shown already. */
+    fun showSavedSongs() {
+        if (stack.lastOrNull() !is Screen.Songs) push(Screen.Songs())
     }
 
     fun cancelPreparing() {

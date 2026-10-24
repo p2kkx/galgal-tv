@@ -214,3 +214,38 @@ class RadioFavorites(context: Context) {
         sp.edit().putString("favorites", JSONArray(stations.map { it.toJson() }).toString()).apply()
     }
 }
+
+data class SavedSong(val title: String, val station: String, val savedMillis: Long) {
+    fun toJson(): JSONObject = JSONObject().put("title", title).put("station", station).put("saved", savedMillis)
+
+    companion object {
+        fun fromJson(o: JSONObject) = SavedSong(o.optString("title"), o.optString("station"), o.optLong("saved"))
+    }
+}
+
+/** Songs noted with the blue key while the radio played, newest first, stored on the TV. */
+class SavedSongs(context: Context) {
+    private val sp = context.getSharedPreferences("galgal_tv_radio", Context.MODE_PRIVATE)
+
+    val songs = mutableStateListOf<SavedSong>().apply {
+        val array = runCatching { JSONArray(sp.getString("songs", "[]")) }.getOrDefault(JSONArray())
+        addAll((0 until array.length()).map { SavedSong.fromJson(array.getJSONObject(it)) })
+    }
+
+    /** False if [title] is already the newest entry (key pressed twice for the same song). */
+    fun add(title: String, station: String): Boolean {
+        if (songs.firstOrNull()?.title == title) return false
+        songs.add(0, SavedSong(title, station, System.currentTimeMillis()))
+        save()
+        return true
+    }
+
+    fun remove(song: SavedSong) {
+        songs.remove(song)
+        save()
+    }
+
+    private fun save() {
+        sp.edit().putString("songs", JSONArray(songs.map { it.toJson() }).toString()).apply()
+    }
+}
