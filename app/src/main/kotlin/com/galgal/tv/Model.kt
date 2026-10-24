@@ -9,6 +9,8 @@ data class Media(
     val name: String,
     val isVideo: Boolean,
     val thumb: Any,
+    /** Loaded instead when [thumb] fails (e.g. a password share refusing server previews). */
+    val thumbFallback: Any? = null,
     val full: Any,
     val dateMillis: Long,
     val width: Int,

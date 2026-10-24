@@ -9,8 +9,8 @@ import androidx.compose.runtime.setValue
 enum class ThemeMode(val label: String) { Dark("Dunkel"), Light("Hell"), System("System") }
 
 /**
- * On-TV settings (theme, slideshow, grid), adjustable with the remote. Server access and folders
- * come from the config file instead, see [AppConfig].
+ * On-TV settings (theme, slideshow, grid), adjustable with the remote. Shares come from the config
+ * file instead, see [AppConfig]; its slideshow keys only seed the values here ([applyDefaults]).
  */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("galgal_tv", Context.MODE_PRIVATE)
@@ -29,6 +29,22 @@ class Prefs(context: Context) {
         private set
     var showClock by mutableStateOf(sp.getBoolean("show_clock", true))
         private set
+    /** Slideshow: whole image first, then zoom in to fill the screen and pan (screensaver's `zoomScrollFill`). */
+    var zoomPan by mutableStateOf(sp.getBoolean("zoom_pan", true))
+        private set
+
+    /** Config values for settings never touched on the TV (an explicit choice on the TV wins). */
+    fun applyDefaults(defaults: SettingDefaults) {
+        if (!sp.contains("slideshow_seconds")) defaults.slideshowSeconds?.let { slideshowSeconds = it }
+        if (!sp.contains("shuffle")) defaults.shuffle?.let { shuffle = it }
+        if (!sp.contains("slideshow_recursive")) defaults.recursive?.let { slideshowRecursive = it }
+        if (!sp.contains("zoom_pan")) defaults.zoomPan?.let { zoomPan = it }
+    }
+
+    fun toggleZoomPan() {
+        zoomPan = !zoomPan
+        sp.edit().putBoolean("zoom_pan", zoomPan).apply()
+    }
 
     fun cycleTheme() {
         theme = ThemeMode.entries[(theme.ordinal + 1) % ThemeMode.entries.size]
@@ -41,8 +57,8 @@ class Prefs(context: Context) {
     }
 
     fun cycleSlideshowSeconds() {
-        val options = listOf(3, 5, 8, 15, 30, 60)
-        slideshowSeconds = options[(options.indexOf(slideshowSeconds) + 1) % options.size]
+        val options = listOf(3, 5, 8, 10, 15, 20, 30, 45, 60)
+        slideshowSeconds = options.firstOrNull { it > slideshowSeconds } ?: options.first()
         sp.edit().putInt("slideshow_seconds", slideshowSeconds).apply()
     }
 

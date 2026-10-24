@@ -1,0 +1,16 @@
+# galgal tv – Freigaben – nach config/galgal-tv.yaml kopieren (gitignored, wird ins APK eingebaut). Ohne Neubau überschreiben:
+#   adb push config/galgal-tv.yaml /sdcard/Android/data/com.galgal.tv/files/
+# Übernommen aus bravia-screensaver/config/screensaver.yaml (gleiches Format).
+
+# Freigabelinks; Passwörter in Anführungszeichen. Optional pro Link: name: X, folder: X oder folders: [X, Y]
+shares:
+  - url: https://cloud.example.com/s/AbC123
+    password: "geheim"
+#  - url: https://cloud.example.com/s/…
+#    password: "geheim"
+
+# Startwerte der TV-Einstellungen (am TV änderbar, dort Geändertes hat Vorrang)
+intervalSeconds: 30
+shuffle: folder
+recursive: false
+scaleMode: zoomScrollFill

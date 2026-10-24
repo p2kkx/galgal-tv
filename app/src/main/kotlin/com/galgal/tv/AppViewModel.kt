@@ -18,11 +18,12 @@ private val screenIds = AtomicInteger()
 sealed class Screen(val id: String = "s${screenIds.incrementAndGet()}") {
     var lastFocused by mutableStateOf<String?>(null)
 
-    class Folder(val path: String, val title: String) : Screen()
+    class Folder(val sourceId: String, val path: String, val title: String) : Screen() {
+        val listingKey get() = "$sourceId|$path"
+    }
     class Settings : Screen("settings")
     class Viewer(val items: List<Media>, val start: Int, val slideshow: Boolean, val origin: Screen) : Screen()
     class Player(val media: Media) : Screen()
-    class Login : Screen()
 }
 
 data class Listing(val entries: List<WebDavEntry>? = null, val error: String? = null, val loading: Boolean = false)
@@ -31,7 +32,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as GalgalTvApplication
     val prefs get() = app.prefs
     val config get() = app.config
-    val server get() = app.server
 
     /** Pushed screens above the root (rail + content). */
     val stack = mutableStateListOf<Screen>()
@@ -49,36 +49,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     private var prepareJob: Job? = null
 
-    /** Config is fine, but nobody has signed in on this TV yet. */
-    val needsLogin: Boolean
-        get() = config is ConfigState.Loaded && server == null
+    val roots: List<RootConfig>
+        get() = (config as? ConfigState.Loaded)?.config?.roots.orEmpty()
 
-    val configServer: ConfigServer?
-        get() = (config as? ConfigState.Loaded)?.config?.server
-
-    fun onLoggedIn(credentials: Credentials) {
-        val root = configServer?.serverRoot ?: return
-        app.credentials.save(root, credentials)
-        listings.clear()
-    }
-
-    fun logout() {
-        val current = server
-        app.credentials.clear()
-        listings.clear()
-        if (current != null) viewModelScope.launch { Nextcloud.revokeAppPassword(current) }
-    }
-
-    val folders: List<FolderConfig>
-        get() = (config as? ConfigState.Loaded)?.config?.folders.orEmpty()
+    fun share(sourceId: String): Share? = app.shares.firstOrNull { it.id == sourceId }
 
     fun rootScreen(key: String): Screen = rootScreens.getOrPut(key) {
-        if (key == "settings") Screen.Settings() else Screen.Folder(key.removePrefix("folder:"), "")
+        roots.firstOrNull { it.key == key }?.let { Screen.Folder(it.sourceId, it.path, it.name) } ?: Screen.Settings()
     }
 
     fun currentRootKey(): String =
-        selectedRoot?.takeIf { it == "settings" || folders.any { f -> "folder:${f.path}" == it } }
-            ?: folders.firstOrNull()?.let { "folder:${it.path}" }
+        selectedRoot?.takeIf { it == "settings" || roots.any { r -> r.key == it } }
+            ?: roots.firstOrNull()?.key
             ?: "settings"
 
     fun push(screen: Screen) {
@@ -93,13 +75,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         rootScreens.clear()
     }
 
-    fun load(path: String, force: Boolean = false) {
-        val current = listings[path]
+    fun load(folder: Screen.Folder, force: Boolean = false) {
+        val key = folder.listingKey
+        val current = listings[key]
         if (!force && current != null && (current.entries != null || current.loading)) return
-        val server = server ?: return
-        listings[path] = (current ?: Listing()).copy(loading = true, error = null)
+        val share = share(folder.sourceId) ?: return
+        listings[key] = (current ?: Listing()).copy(loading = true, error = null)
         viewModelScope.launch {
-            listings[path] = runCatching { Nextcloud.listFolder(server, path) }
+            listings[key] = runCatching { Nextcloud.listFolder(share, folder.path) }
                 .fold(
                     onSuccess = { Listing(entries = it) },
                     onFailure = { Listing(entries = current?.entries, error = it.message ?: it.toString()) },
@@ -110,9 +93,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun sortMedia(media: List<Media>): List<Media> =
         if (prefs.newestFirst) media.sortedByDescending { it.dateMillis } else media.sortedBy { it.dateMillis }
 
-    fun mediaOf(entries: List<WebDavEntry>): List<Media> {
-        val server = server ?: return emptyList()
-        return sortMedia(entries.filter(Nextcloud::isMedia).map { Nextcloud.toMedia(server, it) })
+    fun mediaOf(sourceId: String, entries: List<WebDavEntry>): List<Media> {
+        val share = share(sourceId) ?: return emptyList()
+        return sortMedia(entries.filter(Nextcloud::isMedia).map { Nextcloud.toMedia(share, it) })
     }
 
     fun openViewer(items: List<Media>, index: Int, origin: Screen) {
@@ -130,25 +113,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Slideshow over a folder – with all subfolders if enabled in settings. */
-    fun startFolderSlideshow(path: String, origin: Screen) {
-        val server = server ?: return
+    fun startFolderSlideshow(sourceId: String, path: String, origin: Screen) {
+        val share = share(sourceId) ?: return
         if (!prefs.slideshowRecursive) {
-            val cached = listings[path]?.entries
+            val cached = listings["$sourceId|$path"]?.entries
             if (cached != null) {
-                startSlideshow(mediaOf(cached), null, origin)
+                startSlideshow(mediaOf(sourceId, cached), null, origin)
                 return
             }
         }
         prepareJob?.cancel()
-        preparing = path
+        preparing = "$sourceId|$path"
         prepareJob = viewModelScope.launch {
             try {
                 val entries = if (prefs.slideshowRecursive) {
-                    Nextcloud.listMediaRecursive(server, path)
+                    Nextcloud.listMediaRecursive(share, path)
                 } else {
-                    runCatching { Nextcloud.listFolder(server, path) }.getOrDefault(emptyList())
+                    runCatching { Nextcloud.listFolder(share, path) }.getOrDefault(emptyList())
                 }
-                startSlideshow(mediaOf(entries), null, origin)
+                startSlideshow(mediaOf(sourceId, entries), null, origin)
             } finally {
                 preparing = null
             }

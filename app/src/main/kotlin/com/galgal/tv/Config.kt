@@ -2,107 +2,115 @@ package com.galgal.tv
 
 import android.content.Context
 import java.io.File
-import org.json.JSONObject
+import org.snakeyaml.engine.v2.api.Load
+import org.snakeyaml.engine.v2.api.LoadSettings
 
 /**
- * Which server and which folders to show. Deliberately a file, not TV settings: typing a URL
- * with a remote is painful, and the folder list is set up once. The login itself happens on the
- * TV (Nextcloud Login Flow v2, QR code → phone), so no password has to live in this file; see
- * [CredentialStore]. Everything the viewer may want to change on the couch (theme, slideshow,
- * grid size) lives in [Prefs].
+ * What to show: public Nextcloud share links (view-only is enough – no account credentials on the
+ * TV). Deliberately a file, not TV settings – typing URLs with a remote is painful, and the list is
+ * set up once. Same format as `bravia-screensaver`, so one file can serve both. Everything the viewer may change on
+ * the couch (theme, slideshow, grid size) lives in [Prefs]; the slideshow keys here
+ * (`intervalSeconds`, `shuffle`, `recursive`, `scaleMode`) only seed those settings.
+ *
+ * ```yaml
+ * shares:
+ *   - url: https://cloud.example.com/s/AbC123
+ *     password: "secret"            # optional
+ *     name: Familie                 # optional, label in the side bar
+ *     folders: [Urlaub, Wandern]    # optional, each becomes its own side bar entry
+ * intervalSeconds: 30
+ * ```
  *
  * Looked up in order (first existing wins):
- * 1. `/sdcard/Android/data/com.galgal.tv/files/galgal-tv.json` (`adb push` target, see README)
- * 2. `filesDir/galgal-tv.json` (internal, e.g. via `adb shell run-as`)
+ * 1. `/sdcard/Android/data/com.galgal.tv/files/galgal-tv.yaml` (`adb push` target, see README)
+ * 2. `filesDir/galgal-tv.yaml`
+ * 3. `galgal-tv.yaml` baked into the APK from `config/` (gitignored)
  */
-data class AppConfig(val server: ConfigServer, val folders: List<FolderConfig>)
+data class AppConfig(
+    val shares: List<Share>,
+    /** Side bar entries in config order. */
+    val roots: List<RootConfig>,
+    val defaults: SettingDefaults,
+)
 
-data class FolderConfig(val name: String, val path: String)
-
-data class ConfigServer(
-    /** Server root, e.g. `https://cloud.example.com` – auth is added to every request below it. */
-    val serverRoot: String,
-    /** Full WebDAV root if given in the file; otherwise derived from the login name. */
-    val davUrl: String?,
-    val previews: Boolean,
-    /**
-     * Only for plain WebDAV servers without Login Flow – Nextcloud users log in on the TV instead,
-     * which keeps the password out of this plaintext file.
-     */
-    val user: String?,
-    val password: String?,
-) {
-    fun resolve(credentials: Credentials): ServerConfig = ServerConfig(
-        serverRoot = serverRoot,
-        davBase = davUrl ?: "$serverRoot/remote.php/dav/files/${credentials.user}",
-        user = credentials.user,
-        password = credentials.password,
-        previews = previews,
-    )
-
-    val fileCredentials: Credentials?
-        get() = if (user != null && password != null) Credentials(user, password) else null
+data class RootConfig(val name: String, val sourceId: String, val path: String) {
+    val key: String get() = "$sourceId|$path"
 }
 
-data class Credentials(val user: String, val password: String)
-
-/** Effective server access: config + credentials (from the TV login or the file). */
-data class ServerConfig(
-    val serverRoot: String,
-    /** WebDAV root of the user's files, folder paths are relative to it. */
-    val davBase: String,
-    val user: String,
-    val password: String,
-    /** Use Nextcloud's server-side preview endpoint for thumbnails (plain WebDAV servers: false). */
-    val previews: Boolean,
+/** Initial values for the TV settings, used until the setting is changed on the TV. */
+data class SettingDefaults(
+    val slideshowSeconds: Int? = null,
+    val shuffle: Boolean? = null,
+    val recursive: Boolean? = null,
+    val zoomPan: Boolean? = null,
 )
 
 sealed interface ConfigState {
-    data class Loaded(val config: AppConfig, val file: File) : ConfigState
+    data class Loaded(val config: AppConfig, val origin: String) : ConfigState
     data class Missing(val expected: File) : ConfigState
-    data class Invalid(val file: File, val message: String) : ConfigState
+    data class Invalid(val origin: String, val message: String) : ConfigState
 }
 
-const val CONFIG_FILE_NAME = "galgal-tv.json"
+const val CONFIG_FILE_NAME = "galgal-tv.yaml"
+
+/** `https://host[/sub]/s/<token>`, also the `index.php/s/` variant. */
+private val SHARE_LINK = Regex("""(https?://.+?)(?:/index\.php)?/s/([A-Za-z0-9]+)""")
 
 object ConfigLoader {
-    fun candidates(context: Context): List<File> =
-        listOfNotNull(context.getExternalFilesDir(null), context.filesDir).map { File(it, CONFIG_FILE_NAME) }
+    fun pushTarget(context: Context): File =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, CONFIG_FILE_NAME)
 
     fun load(context: Context): ConfigState {
-        val candidates = candidates(context)
-        val file = candidates.firstOrNull { it.exists() } ?: return ConfigState.Missing(candidates.first())
-        return runCatching { ConfigState.Loaded(parse(file.readText()), file) }
-            .getOrElse { ConfigState.Invalid(file, it.message ?: it.toString()) }
+        val files = listOfNotNull(context.getExternalFilesDir(null), context.filesDir)
+            .map { File(it, CONFIG_FILE_NAME) }
+        val file = files.firstOrNull { it.isFile }
+        val (text, origin) = when {
+            file != null -> file.readText() to file.absolutePath
+            else -> runCatching { context.assets.open(CONFIG_FILE_NAME).reader().use { it.readText() } }
+                .getOrNull()?.let { it to "im APK eingebaut (config/$CONFIG_FILE_NAME)" }
+                ?: return ConfigState.Missing(pushTarget(context))
+        }
+        return runCatching { ConfigState.Loaded(parse(text), origin) }
+            .getOrElse { ConfigState.Invalid(origin, it.message ?: it.toString()) }
     }
 
     fun parse(text: String): AppConfig {
-        val root = JSONObject(text)
-        val server = root.getJSONObject("server")
-        val url = server.getString("url").trim().trimEnd('/')
-            .let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
-        val plainWebdav = server.optBoolean("plainWebdav", false)
-        // Nextcloud base URL → standard user files endpoint; a full WebDAV URL is taken as is.
-        val isDavUrl = "/remote.php/" in url || plainWebdav
-        val serverConfig = ConfigServer(
-            serverRoot = url.substringBefore("/remote.php/"),
-            davUrl = if (isDavUrl) url else null,
-            previews = server.optBoolean("previews", !plainWebdav),
-            user = server.optString("user").ifBlank { null },
-            password = server.optString("password").ifBlank { null },
-        )
-        val folders = root.optJSONArray("folders")?.let { array ->
-            (0 until array.length()).map { i ->
-                when (val entry = array.get(i)) {
-                    is String -> FolderConfig(entry.trim('/').substringAfterLast('/').ifEmpty { "Alle Dateien" }, entry.trim('/'))
-                    is JSONObject -> {
-                        val path = entry.getString("path").trim('/')
-                        FolderConfig(entry.optString("name").ifBlank { path.substringAfterLast('/').ifEmpty { "Alle Dateien" } }, path)
-                    }
-                    else -> error("folders[$i]: Text oder Objekt erwartet")
+        val root = Load(LoadSettings.builder().build()).loadFromString(text) as? Map<*, *>
+            ?: throw IllegalArgumentException("Datei ist leer oder kein YAML-Objekt")
+        val roots = mutableListOf<RootConfig>()
+
+        val shares = (root["shares"] as? List<*>).orEmpty().withIndex().map { (i, entry) ->
+            val map = entry as? Map<*, *> ?: throw IllegalArgumentException("shares[${i + 1}] ist kein Objekt mit 'url'")
+            val url = map.text("url")?.trimEnd('/') ?: throw IllegalArgumentException("shares[${i + 1}]: 'url' fehlt")
+            val match = SHARE_LINK.matchEntire(url)
+                ?: throw IllegalArgumentException("shares[${i + 1}]: '$url' ist kein Freigabelink (erwartet https://…/s/<token>)")
+            val share = Share(match.groupValues[1], match.groupValues[2], map.text("password").orEmpty())
+            val folders = (map["folders"] as? List<*>)?.map { it.toString().trim('/') }
+                ?: listOf(map.text("folder")?.trim('/').orEmpty())
+            val name = map.text("name")
+            folders.forEach { folder ->
+                val label = when {
+                    name != null && folders.size > 1 -> "$name · ${folder.substringAfterLast('/')}"
+                    name != null -> name
+                    folder.isNotEmpty() -> folder.substringAfterLast('/')
+                    else -> "Freigabe ${i + 1}"
                 }
+                roots += RootConfig(label, share.id, folder)
             }
-        }.orEmpty().ifEmpty { listOf(FolderConfig("Alle Dateien", "")) }
-        return AppConfig(serverConfig, folders)
+            share
+        }
+
+        require(roots.isNotEmpty()) { "'shares' fehlt oder ist leer" }
+
+        val defaults = SettingDefaults(
+            slideshowSeconds = root.text("intervalSeconds")?.toIntOrNull()?.coerceAtLeast(3),
+            // Screensaver values: folder/true = shuffled, false = in order.
+            shuffle = root.text("shuffle")?.lowercase()?.let { it != "false" },
+            recursive = root.text("recursive")?.toBoolean(),
+            zoomPan = root.text("scaleMode")?.lowercase()?.let { it == "zoomscrollfill" || it == "scrollfill" },
+        )
+        return AppConfig(shares, roots, defaults)
     }
+
+    private fun Map<*, *>.text(key: String) = this[key]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 }

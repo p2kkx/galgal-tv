@@ -31,6 +31,11 @@ android {
         }
     }
 
+    // config/galgal-tv.yaml (gitignored, holds share links/passwords) is packaged as an asset,
+    // so the app works without pushing a file first; a pushed file overrides it, see Config.kt.
+    sourceSets["main"].assets.srcDir("$rootDir/config")
+    androidResources.ignoreAssetsPattern = "!*.example:!.*:!*~"
+
     buildFeatures {
         compose = true
     }
@@ -66,6 +71,5 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.datasource)
     implementation(libs.okhttp)
-    implementation(libs.zxing.core)
-    implementation(libs.androidx.security.crypto)
+    implementation(libs.snakeyaml.engine)
 }

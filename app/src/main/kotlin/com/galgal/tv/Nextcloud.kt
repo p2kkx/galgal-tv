@@ -6,16 +6,11 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.FormBody
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
-
-data class LoginFlowSession(val loginUrl: String, val pollEndpoint: String, val pollToken: String)
 
 data class WebDavEntry(
     val path: String,
@@ -42,51 +37,51 @@ private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic"
 private val DIRECT_IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
 
 /**
- * Read-only WebDAV/Nextcloud access for the TV app – folder listing + URLs, the same protocol
- * galgal's `core-webdav` uses (no sync, no uploads), plus Login Flow v2 for signing in on the TV.
+ * Read-only WebDAV access to public share links – folder listing + URLs, the same protocol
+ * galgal's `core-webdav` uses (no sync, no uploads).
  */
 object Nextcloud {
     private val plainClient = OkHttpClient()
 
-    /** Adds basic auth to every request that targets the connected server (Coil + listing). */
-    fun httpClient(server: () -> ServerConfig?): OkHttpClient = OkHttpClient.Builder()
+    /**
+     * Adds the matching source's auth to every request below one of its URL prefixes (Coil + video
+     * + listing).
+     */
+    fun httpClient(sources: () -> Collection<Share>): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor { chain ->
             val request = chain.request()
-            val account = server()
-            if (account != null && request.header("Authorization") == null &&
-                request.url.toString().startsWith(account.serverRoot)
-            ) {
-                chain.proceed(request.newBuilder().header("Authorization", auth(account)).build())
+            val url = request.url.toString()
+            val match = if (request.header("Authorization") != null) null else sources()
+                .flatMap { source -> source.authPrefixes.map { it to source } }
+                .filter { (prefix, _) -> url.startsWith(prefix) }
+                .maxByOrNull { (prefix, _) -> prefix.length }
+                ?.second
+            if (match != null) {
+                chain.proceed(request.newBuilder().header("Authorization", match.auth).build())
             } else {
                 chain.proceed(request)
             }
         }
         .build()
 
-    fun auth(account: ServerConfig): String = okhttp3.Credentials.basic(account.user, account.password)
+    fun davUrl(source: Share, path: String) = "${source.davBase}/${encodePath(path)}"
 
-    fun davUrl(account: ServerConfig, path: String) = "${account.davBase}/${encodePath(path)}"
-
-    fun previewUrl(account: ServerConfig, path: String, edge: Int): String =
-        "${account.serverRoot}/index.php/core/preview.png".toHttpUrl().newBuilder()
-            .addQueryParameter("file", "/" + path.trimStart('/'))
-            .addQueryParameter("x", edge.toString())
-            .addQueryParameter("y", edge.toString())
-            .addQueryParameter("a", "1")
-            .build().toString()
-
-    suspend fun listFolder(account: ServerConfig, path: String): List<WebDavEntry> = withContext(Dispatchers.IO) {
-        val base = account.davBase
+    suspend fun listFolder(source: Share, path: String): List<WebDavEntry> = withContext(Dispatchers.IO) {
+        val base = source.davBase
         val url = if (path.isBlank()) "$base/" else "$base/${encodePath(path)}/"
         val request = Request.Builder()
             .url(url)
             .method("PROPFIND", PROPFIND_BODY.toRequestBody("application/xml".toMediaTypeOrNull()))
             .header("Depth", "1")
-            .header("Authorization", auth(account))
+            .header("Authorization", source.auth)
+            // Required by Nextcloud for non-GET requests on public.php/dav, otherwise 401.
+            .header("X-Requested-With", "XMLHttpRequest")
             .build()
         plainClient.newCall(request).execute().use { response ->
+            check(response.code != 401) { "Zugriff verweigert (Passwort falsch oder Freigabe abgelaufen?)" }
+            check(response.code != 404) { "Nicht gefunden (Freigabe gelöscht oder Ordner umbenannt?)" }
             check(response.isSuccessful) { "WebDAV: HTTP ${response.code}" }
-            parseMultiStatus(response.body?.string().orEmpty(), base.substringAfter(account.serverRoot))
+            parseMultiStatus(response.body?.string().orEmpty(), java.net.URL(base).path)
                 .filterNot { it.path == path.trim('/') }
                 .filterNot { it.name.startsWith(".") }
         }
@@ -96,11 +91,11 @@ object Nextcloud {
      * All media below [path] (depth-1 PROPFIND per folder, so it works on servers that refuse
      * `Depth: infinity`). For "slideshow including subfolders"; stops at [limit] items.
      */
-    suspend fun listMediaRecursive(account: ServerConfig, path: String, limit: Int = 5000): List<WebDavEntry> {
+    suspend fun listMediaRecursive(source: Share, path: String, limit: Int = 5000): List<WebDavEntry> {
         val result = mutableListOf<WebDavEntry>()
         val queue = ArrayDeque(listOf(path))
         while (queue.isNotEmpty() && result.size < limit) {
-            val entries = runCatching { listFolder(account, queue.removeFirst()) }.getOrDefault(emptyList())
+            val entries = runCatching { listFolder(source, queue.removeFirst()) }.getOrDefault(emptyList())
             entries.filter { it.isDirectory }.sortedBy { it.name.lowercase() }.forEach { queue.addLast(it.path) }
             result += entries.filter(::isMedia)
         }
@@ -111,25 +106,23 @@ object Nextcloud {
         it in VIDEO_EXTENSIONS || it in IMAGE_EXTENSIONS
     }
 
-    fun toMedia(account: ServerConfig, entry: WebDavEntry): Media {
+    fun toMedia(source: Share, entry: WebDavEntry): Media {
         val ext = extension(entry.name)
         val isVideo = ext in VIDEO_EXTENSIONS
-        val dav = davUrl(account, entry.path)
+        val dav = davUrl(source, entry.path)
         // Videos: galgal's phone app stores a hidden `.thumb_<name>.jpg` sidecar next to each cloud video.
-        val sidecar = entry.path.substringBeforeLast('/', "") + "/.thumb_" + entry.name + ".jpg"
+        val sidecar = davUrl(source, entry.path.substringBeforeLast('/', "") + "/.thumb_" + entry.name + ".jpg")
+        val preview = if (isVideo) null else source.previewUrl(entry.path, 512)
         return Media(
-            key = "nc:${entry.path}",
+            key = "${source.id}|${entry.path}",
             name = entry.name,
             isVideo = isVideo,
-            thumb = when {
-                isVideo -> davUrl(account, sidecar)
-                account.previews -> previewUrl(account, entry.path, 512)
-                else -> dav
-            },
+            thumb = if (isVideo) sidecar else preview ?: dav,
+            thumbFallback = if (isVideo || preview == null) null else dav,
             full = when {
-                isVideo -> davUrl(account, sidecar)
-                ext in DIRECT_IMAGE_EXTENSIONS || !account.previews -> dav
-                else -> previewUrl(account, entry.path, 3840)
+                isVideo -> sidecar
+                ext in DIRECT_IMAGE_EXTENSIONS -> dav
+                else -> source.previewUrl(entry.path, 3840) ?: dav
             },
             dateMillis = entry.lastModified ?: 0L,
             width = 0,
@@ -137,53 +130,8 @@ object Nextcloud {
             size = entry.size,
             path = entry.path,
             playUri = dav,
-            playAuth = auth(account),
+            playAuth = source.auth,
         )
-    }
-
-    /** Login Flow v2, step 1: the URL to open (QR code on the TV, login on the phone). */
-    suspend fun initiateLogin(serverRoot: String): LoginFlowSession = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url("$serverRoot/index.php/login/v2")
-            .post(FormBody.Builder().build())
-            .build()
-        plainClient.newCall(request).execute().use { response ->
-            check(response.isSuccessful) { "HTTP ${response.code} – stimmt die Server-Adresse in der Konfiguration?" }
-            val body = JSONObject(response.body?.string().orEmpty())
-            val poll = body.getJSONObject("poll")
-            LoginFlowSession(body.getString("login"), poll.getString("endpoint"), poll.getString("token"))
-        }
-    }
-
-    /** Login Flow v2, step 2: `null` = not finished yet, otherwise login name + app password. */
-    suspend fun pollLogin(session: LoginFlowSession): Credentials? = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(session.pollEndpoint)
-            .post(FormBody.Builder().add("token", session.pollToken).build())
-            .build()
-        plainClient.newCall(request).execute().use { response ->
-            when {
-                response.code == 404 -> null
-                !response.isSuccessful -> error("HTTP ${response.code}")
-                else -> {
-                    val body = JSONObject(response.body?.string().orEmpty())
-                    Credentials(body.getString("loginName"), body.getString("appPassword"))
-                }
-            }
-        }
-    }
-
-    /** Logout: deletes the app password on the server too (best effort, it may already be revoked). */
-    suspend fun revokeAppPassword(account: ServerConfig) = withContext(Dispatchers.IO) {
-        runCatching {
-            val request = Request.Builder()
-                .url("${account.serverRoot}/ocs/v2.php/core/apppassword")
-                .delete()
-                .header("OCS-APIRequest", "true")
-                .header("Authorization", auth(account))
-                .build()
-            plainClient.newCall(request).execute().close()
-        }
     }
 
     private fun extension(name: String) = name.substringAfterLast('.', "").lowercase()
@@ -193,7 +141,7 @@ object Nextcloud {
             URLEncoder.encode(it, "UTF-8").replace("+", "%20")
         }
 
-    private fun parseMultiStatus(xml: String, davPrefix: String): List<WebDavEntry> {
+    internal fun parseMultiStatus(xml: String, davPrefix: String): List<WebDavEntry> {
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
         parser.setInput(StringReader(xml))
@@ -224,7 +172,8 @@ object Nextcloud {
                             .parse(text.toString().trim())?.time
                     }.getOrNull()
                     "response" -> {
-                        val decoded = href?.let { URLDecoder.decode(it, "UTF-8") }
+                        // A literal '+' in a href is a plus, not a space.
+                        val decoded = href?.let { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }
                         // Paths are kept relative without leading/trailing slash ("Fotos/Urlaub"), same as in the config.
                         val relative = decoded?.substringAfter(davPrefix, decoded)?.trim('/')
                         if (relative != null) {

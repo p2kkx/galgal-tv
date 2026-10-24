@@ -71,10 +71,6 @@ fun App(vm: AppViewModel) {
                             Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical),
                         )
                     }
-                    is Screen.Login -> {
-                        BackHandler(onBack = ::close)
-                        Box(Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical)) { LoginContent(vm, ::close) }
-                    }
                     is Screen.Settings -> {
                         BackHandler(onBack = ::close)
                         Box(Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical)) { SettingsContent(vm, top) }
@@ -100,7 +96,7 @@ fun App(vm: AppViewModel) {
     }
 }
 
-/** Left rail (configured folders + settings) and the selected folder's content. */
+/** Left rail (configured shares + settings) and the selected share's content. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
@@ -133,6 +129,8 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                     Text(
                         "galgal",
                         style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        softWrap = false,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(start = 12.dp),
                     )
@@ -142,10 +140,9 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                 Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                vm.folders.forEach { folder ->
-                    val key = "folder:${folder.path}"
-                    RailItem(Icons.Filled.Folder, folder.name, key == selected, railFocused, requesterFor(key)) {
-                        vm.selectedRoot = key
+                vm.roots.forEach { root ->
+                    RailItem(Icons.Filled.Folder, root.name, root.key == selected, railFocused, requesterFor(root.key)) {
+                        vm.selectedRoot = root.key
                     }
                 }
             }
@@ -157,12 +154,7 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
             val screen = vm.rootScreen(selected)
             holder.SaveableStateProvider(screen.id) {
                 when (screen) {
-                    is Screen.Folder -> if (vm.needsLogin) {
-                        LoginContent(vm)
-                    } else {
-                        val title = vm.folders.firstOrNull { it.path == screen.path }?.name ?: screen.path
-                        FolderContent(vm, screen, title)
-                    }
+                    is Screen.Folder -> FolderContent(vm, screen, screen.title)
                     else -> SettingsContent(vm, screen)
                 }
             }
@@ -205,6 +197,7 @@ private fun RailItem(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 16.dp),
                 )

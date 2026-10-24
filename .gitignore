@@ -5,3 +5,7 @@ local.properties
 .idea/
 *.iml
 dist/
+# Contains share passwords – never commit
+/config/galgal-tv.yaml
+.*.swp
+.kotlin/

@@ -215,11 +215,12 @@ private fun MediaTile(media: Media) {
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         var failed by remember(media.key) { mutableStateOf(false) }
+        var useFallback by remember(media.key) { mutableStateOf(false) }
         AsyncImage(
-            model = media.thumb,
+            model = if (useFallback) media.thumbFallback else media.thumb,
             contentDescription = media.name,
             contentScale = ContentScale.Crop,
-            onError = { failed = true },
+            onError = { if (!useFallback && media.thumbFallback != null) useFallback = true else failed = true },
             modifier = Modifier.fillMaxSize(),
         )
         if (failed && !media.isVideo) {

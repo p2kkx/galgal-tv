@@ -4,6 +4,9 @@ import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -39,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -58,6 +63,9 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 /**
@@ -153,7 +161,12 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
     ) {
         Crossfade(targetState = index, animationSpec = tween(if (slideshow) 900 else 250), label = "viewer") { shown ->
             val media = items[shown]
-            RotatedImage(media, vm.rotations[media.key] ?: 0)
+            val rotation = vm.rotations[media.key] ?: 0
+            RotatedImage(
+                media,
+                rotation,
+                zoomPanMillis = if (slideshow && prefs.zoomPan && rotation == 0 && !media.isVideo) prefs.slideshowSeconds * 1000 else 0,
+            )
         }
 
         if (current.isVideo) {
@@ -199,19 +212,70 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
     }
 }
 
+/** Share of the interval the whole image is shown before zooming in (screensaver's `zoomTimeRatio`). */
+private const val ZOOM_HOLD = 0.25f
+/** Share of the interval the zoom-in itself takes. */
+private const val ZOOM_IN = 0.12f
+
+/**
+ * One image, fitted to the screen and turned by [rotation]. With [zoomPanMillis] > 0 (slideshow)
+ * it plays the screensaver's `zoomScrollFill`: whole image first, then zoom in until it fills the
+ * screen and pan over the cropped part once within the interval, so nothing stays unseen.
+ */
 @Composable
-private fun RotatedImage(media: Media, rotation: Int) {
+private fun RotatedImage(media: Media, rotation: Int, zoomPanMillis: Int = 0) {
     val animated by animateFloatAsState(rotation.toFloat(), label = "rotation")
+    var intrinsic by remember(media.key) { mutableStateOf(Size.Unspecified) }
+    val progress = remember(media.key) { Animatable(0f) }
+    // Random start edge per image, like the screensaver.
+    val direction = remember(media.key) { if (Random.nextBoolean()) 1f else -1f }
+    LaunchedEffect(media.key, zoomPanMillis, intrinsic) {
+        progress.snapTo(0f)
+        if (zoomPanMillis > 0 && intrinsic.isSpecified) {
+            progress.animateTo(1f, tween(zoomPanMillis, easing = LinearEasing))
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         // Sideways: lay the image out in the swapped box so it still fills the screen once turned.
         val sideways = rotation % 180 != 0
         val width = if (sideways) maxHeight else maxWidth
         val height = if (sideways) maxWidth else maxHeight
-        Box(Modifier.requiredSize(width, height).graphicsLayer { rotationZ = animated }) {
-            if (media.thumb != media.full) {
-                AsyncImage(media.thumb, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            }
-            AsyncImage(media.full, media.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        val boxW = constraints.maxWidth.toFloat()
+        val boxH = constraints.maxHeight.toFloat()
+        Box(
+            Modifier
+                .requiredSize(width, height)
+                .graphicsLayer {
+                    rotationZ = animated
+                    if (zoomPanMillis > 0 && intrinsic.isSpecified && intrinsic.width > 0 && intrinsic.height > 0) {
+                        val fit = min(boxW / intrinsic.width, boxH / intrinsic.height)
+                        val fill = max(boxW / intrinsic.width, boxH / intrinsic.height)
+                        val zoom = fill / fit
+                        if (zoom > 1.05f) {
+                            val p = progress.value
+                            val zoomT = FastOutSlowInEasing.transform(((p - ZOOM_HOLD) / ZOOM_IN).coerceIn(0f, 1f))
+                            val panT = ((p - ZOOM_HOLD) / (1f - ZOOM_HOLD)).coerceIn(0f, 1f)
+                            val scale = 1f + (zoom - 1f) * zoomT
+                            scaleX = scale
+                            scaleY = scale
+                            // Overflow of the filled image beyond the screen, panned from one edge to the other.
+                            val overflowX = (intrinsic.width * fill - boxW) / 2f
+                            val overflowY = (intrinsic.height * fill - boxH) / 2f
+                            val offset = direction * (1f - 2f * panT) * zoomT
+                            translationX = overflowX * offset
+                            translationY = overflowY * offset
+                        }
+                    }
+                },
+        ) {
+            AsyncImage(media.thumb, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            AsyncImage(
+                media.full,
+                media.name,
+                contentScale = ContentScale.Fit,
+                onSuccess = { intrinsic = it.painter.intrinsicSize },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

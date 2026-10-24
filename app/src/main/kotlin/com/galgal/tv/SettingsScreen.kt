@@ -14,10 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,19 +27,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-const val EXAMPLE_CONFIG = """{
-  "server": {
-    "url": "https://cloud.example.com"
-  },
-  "folders": [
-    { "name": "Kamera", "path": "SofortUpload/Camera" },
-    { "name": "Fotos", "path": "Fotos" }
-  ]
-}"""
+const val EXAMPLE_CONFIG = """shares:
+  - url: https://cloud.example.com/s/AbC123
+    password: "geheim"
+    name: Familie
+  - url: https://cloud.example.com/s/XyZ789
+    folders: [Urlaub, Wandern]
+intervalSeconds: 30"""
 
 /**
- * On-TV settings: look & feel and slideshow. Server and folders are only shown here – they are
- * edited in the config file (see [AppConfig]).
+ * On-TV settings: look & feel and slideshow. The shares are only shown here – they are edited in
+ * the config file (see [AppConfig]).
  */
 @Composable
 fun SettingsContent(vm: AppViewModel, screen: Screen) {
@@ -68,12 +63,10 @@ fun SettingsContent(vm: AppViewModel, screen: Screen) {
         item { SettingRow("Anzeigedauer", "${prefs.slideshowSeconds} s") { prefs.cycleSlideshowSeconds() } }
         item { SettingRow("Reihenfolge", if (prefs.shuffle) "Zufällig" else "Wie im Ordner") { prefs.toggleShuffle() } }
         item { SettingRow("Unterordner einbeziehen", if (prefs.slideshowRecursive) "Ja" else "Nein") { prefs.toggleSlideshowRecursive() } }
+        item { SettingRow("Bildausschnitt", if (prefs.zoomPan) "Zoomen & schwenken" else "Ganzes Bild") { prefs.toggleZoomPan() } }
         item { SettingRow("Uhrzeit anzeigen", if (prefs.showClock) "Ja" else "Nein") { prefs.toggleShowClock() } }
 
-        item { Section("Konto") }
-        item { AccountRow(vm) }
-
-        item { Section("Server & Ordner (Konfigurationsdatei)") }
+        item { Section("Freigaben (Konfigurationsdatei)") }
         item { ConfigStatus(vm.config) }
         item { SettingRow("Konfiguration neu laden", "") { vm.reloadConfig() } }
         item {
@@ -94,26 +87,6 @@ fun SettingsContent(vm: AppViewModel, screen: Screen) {
             )
         }
     }
-}
-
-@Composable
-private fun AccountRow(vm: AppViewModel) {
-    val server = vm.server
-    val configServer = vm.configServer
-    // Two presses: a stray OK on the remote should not sign the TV out.
-    var confirm by remember(server) { mutableStateOf(false) }
-    // One call site for all states, so the row keeps focus when logging out swaps its label.
-    val (label, value, action) = when {
-        configServer == null -> Triple("Anmelden", "erst Konfiguration anlegen", {})
-        configServer.fileCredentials != null -> Triple("Angemeldet über Konfigurationsdatei", configServer.user.orEmpty(), {})
-        server != null -> Triple(
-            if (confirm) "Wirklich abmelden? OK drücken" else "Abmelden",
-            server.user,
-            { if (confirm) vm.logout() else confirm = true },
-        )
-        else -> Triple("Anmelden", "QR-Code", { vm.push(Screen.Login()) })
-    }
-    SettingRow(label, value, onClick = action)
 }
 
 @Composable
@@ -158,10 +131,17 @@ private fun ConfigStatus(state: ConfigState?) {
         val color = MaterialTheme.colorScheme.onSurfaceVariant
         when (state) {
             is ConfigState.Loaded -> {
-                val server = state.config.server
-                Text("Server: ${server.serverRoot}", color = color)
-                Text("Ordner: " + state.config.folders.joinToString { "${it.name} (/${it.path})" }, color = color)
-                Text("Datei: ${state.file.absolutePath}", color = color, style = mono)
+                state.config.roots.forEach { root ->
+                    val share = state.config.shares.first { it.id == root.sourceId }
+                    Text(
+                        "${root.name}: ${share.serverUrl.substringAfter("://")}/s/${share.token}" +
+                            (if (root.path.isNotEmpty()) " › ${root.path}" else "") +
+                            (if (share.password.isNotEmpty()) " 🔒" else ""),
+                        color = color,
+                    )
+                }
+                Text("Quelle: ${state.origin}", color = color, style = mono)
+                Text("Überschreiben: adb push $CONFIG_FILE_NAME ${ConfigLoader.pushTarget(LocalContext.current).absolutePath}", color = color, style = mono)
             }
             is ConfigState.Missing -> {
                 Text("Keine Konfigurationsdatei gefunden.", color = MaterialTheme.colorScheme.error)
@@ -173,7 +153,7 @@ private fun ConfigStatus(state: ConfigState?) {
             is ConfigState.Invalid -> {
                 Text("Konfigurationsdatei fehlerhaft:", color = MaterialTheme.colorScheme.error)
                 Text(state.message, color = color)
-                Text("Datei: ${state.file.absolutePath}", color = color, style = mono)
+                Text("Quelle: ${state.origin}", color = color, style = mono)
                 Text("Beispiel:", color = color)
                 Text(EXAMPLE_CONFIG, color = color, style = mono)
             }

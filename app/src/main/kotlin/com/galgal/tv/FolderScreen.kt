@@ -30,10 +30,10 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun FolderContent(vm: AppViewModel, screen: Screen.Folder, title: String, modifier: Modifier = Modifier) {
     val path = screen.path
-    LaunchedEffect(path) { vm.load(path) }
-    val listing = vm.listings[path] ?: Listing(loading = true)
+    LaunchedEffect(screen.listingKey) { vm.load(screen) }
+    val listing = vm.listings[screen.listingKey] ?: Listing(loading = true)
     val entries = listing.entries.orEmpty()
-    val media = remember(entries, vm.prefs.newestFirst) { vm.mediaOf(entries) }
+    val media = remember(entries, vm.prefs.newestFirst) { vm.mediaOf(screen.sourceId, entries) }
     val gridEntries = remember(entries, media) {
         entries.filter { it.isDirectory }
             .sortedBy { it.name.lowercase() }
@@ -43,7 +43,7 @@ fun FolderContent(vm: AppViewModel, screen: Screen.Folder, title: String, modifi
 
     fun open(entry: GridEntry) {
         when (entry) {
-            is FolderEntry -> vm.push(Screen.Folder(entry.path, entry.name))
+            is FolderEntry -> vm.push(Screen.Folder(screen.sourceId, entry.path, entry.name))
             is MediaEntry -> vm.openViewer(media, entry.index, screen)
             is HeaderEntry -> Unit
         }
@@ -51,9 +51,9 @@ fun FolderContent(vm: AppViewModel, screen: Screen.Folder, title: String, modifi
 
     fun play(entry: GridEntry?) {
         when (entry) {
-            is FolderEntry -> vm.startFolderSlideshow(entry.path, screen)
+            is FolderEntry -> vm.startFolderSlideshow(screen.sourceId, entry.path, screen)
             is MediaEntry -> vm.startSlideshow(media, entry.media, screen)
-            else -> vm.startFolderSlideshow(path, screen)
+            else -> vm.startFolderSlideshow(screen.sourceId, path, screen)
         }
     }
 
@@ -78,9 +78,9 @@ fun FolderContent(vm: AppViewModel, screen: Screen.Folder, title: String, modifi
                 CircularProgressIndicator(Modifier.size(28.dp))
                 Spacer(Modifier.width(16.dp))
             }
-            HeaderButton(Icons.Filled.Slideshow, if (vm.preparing == path) "Wird vorbereitet…" else "Diashow") { play(null) }
+            HeaderButton(Icons.Filled.Slideshow, if (vm.preparing == screen.listingKey) "Wird vorbereitet…" else "Diashow") { play(null) }
             Spacer(Modifier.width(12.dp))
-            HeaderButton(Icons.Filled.Refresh, "Aktualisieren", refreshRequester) { vm.load(path, force = true) }
+            HeaderButton(Icons.Filled.Refresh, "Aktualisieren", refreshRequester) { vm.load(screen, force = true) }
         }
         when {
             listing.error != null && entries.isEmpty() -> Message("Ordner konnte nicht geladen werden:\n${listing.error}")
