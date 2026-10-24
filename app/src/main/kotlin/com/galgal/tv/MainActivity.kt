@@ -1,6 +1,8 @@
 package com.galgal.tv
 
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -21,10 +23,46 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * App-wide keys, before any screen sees them: green = last radio station on/off, red = screen
+     * off. While the screen is off every key only turns it back on.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (vm.screenOff) {
+            if (event.action == KeyEvent.ACTION_UP) setScreenOff(false)
+            return true
+        }
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_PROG_GREEN -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.toggleLastRadio()
+                return true
+            }
+            KeyEvent.KEYCODE_PROG_RED -> {
+                // Switch off on key up, so that very key's up event doesn't wake it again.
+                if (event.action == KeyEvent.ACTION_UP) setScreenOff(true)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun setScreenOff(off: Boolean) {
+        vm.screenOff = off
+        window.attributes = window.attributes.apply {
+            // Backlight down where the TV honours it; the black overlay in App does the rest.
+            screenBrightness = if (off) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        // Keep the TV from going to standby / screensaver while it plays radio in the dark.
+        if (off) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     /** Radio only plays while galgal tv is on screen – it must not talk over other apps. */
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) vm.radio.stop()
+        if (!isChangingConfigurations) {
+            vm.radio.stop()
+            setScreenOff(false)
+        }
     }
 }
 

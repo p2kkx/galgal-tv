@@ -223,6 +223,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Radio key (anywhere in the app): stop, or start the last played station (else the first favourite). */
+    fun toggleLastRadio() {
+        if (radio.station != null) {
+            radio.stop()
+        } else {
+            (radio.lastStation ?: radioFavorites.stations.firstOrNull())?.let(::toggleStation)
+        }
+    }
+
+    /** Screen blacked out (radio keeps playing); any key turns it back on, see [MainActivity]. */
+    var screenOff by mutableStateOf(false)
+
     /** OK on a station: play it, or stop if it is already playing. */
     fun toggleStation(station: RadioStation) {
         if (radio.station?.uuid == station.uuid) {

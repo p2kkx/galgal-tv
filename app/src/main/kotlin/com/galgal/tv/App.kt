@@ -97,6 +97,7 @@ fun App(vm: AppViewModel) {
                 Text("Diashow wird vorbereitet … (Zurück bricht ab)", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (vm.screenOff) Box(Modifier.fillMaxSize().background(Color.Black))
     }
 }
 

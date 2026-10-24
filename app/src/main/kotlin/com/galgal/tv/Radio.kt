@@ -113,6 +113,11 @@ class RadioPlayer(private val context: Context) {
         private set
 
     private var pausedForVideo = false
+    private val sp = context.getSharedPreferences("galgal_tv_radio", Context.MODE_PRIVATE)
+
+    /** Last played station, kept across app starts for the radio key. */
+    val lastStation: RadioStation?
+        get() = sp.getString("last", null)?.let { runCatching { RadioStation.fromJson(JSONObject(it)) }.getOrNull() }
 
     private val player: ExoPlayer by lazy {
         val http = DefaultHttpDataSource.Factory()
@@ -143,6 +148,7 @@ class RadioPlayer(private val context: Context) {
 
     fun play(station: RadioStation) {
         this.station = station
+        sp.edit().putString("last", station.toJson().toString()).apply()
         nowPlaying = null
         error = null
         pausedForVideo = false

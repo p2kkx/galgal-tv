@@ -48,6 +48,8 @@ die Originale geladen (Coil-Disk-Cache, 1 GB).
 
 | Wo | Taste | Aktion |
 |---|---|---|
+| überall | Grün | zuletzt gehörten Sender starten / Radio stoppen |
+| überall | Rot | Bildschirm aus (Radio läuft weiter); jede Taste schaltet ihn wieder an |
 | Raster | Steuerkreuz / OK | navigieren / öffnen |
 | Raster | ⏯ | Diashow ab fokussiertem Bild bzw. über fokussierten Ordner |
 | Raster | CH+/CH−, ⏪/⏩, Bild↑/↓ | zum vorherigen/nächsten Monat springen |
