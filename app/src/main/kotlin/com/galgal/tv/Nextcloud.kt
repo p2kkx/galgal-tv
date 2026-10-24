@@ -84,7 +84,7 @@ object Nextcloud {
         plainClient.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "WebDAV: HTTP ${response.code}" }
             parseMultiStatus(response.body?.string().orEmpty(), base.substringAfter(account.serverRoot))
-                .filterNot { it.path.trimEnd('/') == path.trimEnd('/') }
+                .filterNot { it.path == path.trim('/') }
                 .filterNot { it.name.startsWith(".") }
         }
     }
@@ -177,7 +177,8 @@ object Nextcloud {
                     }.getOrNull()
                     "response" -> {
                         val decoded = href?.let { URLDecoder.decode(it, "UTF-8") }
-                        val relative = decoded?.substringAfter(davPrefix, decoded)?.trimEnd('/')
+                        // Paths are kept relative without leading/trailing slash ("Fotos/Urlaub"), same as in the config.
+                        val relative = decoded?.substringAfter(davPrefix, decoded)?.trim('/')
                         if (relative != null) {
                             entries += WebDavEntry(relative, relative.substringAfterLast('/'), isDirectory, size, mimeType, lastModified)
                         }
