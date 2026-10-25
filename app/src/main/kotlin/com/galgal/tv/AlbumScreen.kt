@@ -33,6 +33,8 @@ fun AlbumContent(vm: AppViewModel, screen: Screen.Album, modifier: Modifier = Mo
     val media = remember(listing.media, vm.prefs.newestFirst, vm.prefs.hidden) { vm.albumMediaOf(screen.albumId) }
     val gridEntries = remember(media) { mediaEntries(media) }
     val refreshRequester = remember { FocusRequester() }
+    // the live name: the screen object is cached and would keep the name from when it was created
+    val title = vm.albums?.firstOrNull { it.id == screen.albumId }?.name ?: screen.title
 
     fun open(entry: GridEntry) {
         if (entry is MediaEntry) vm.openViewer(media, entry.index, screen)
@@ -45,9 +47,9 @@ fun AlbumContent(vm: AppViewModel, screen: Screen.Album, modifier: Modifier = Mo
     Column(modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, bottom = 12.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(screen.title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+                Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
                 Text(
-                    if (listing.media != null) "Album · ${media.size} Medien" else "Album",
+                    if (listing.media != null) "Album · ${media.size} Medien" + (if (listing.error != null) " · unvollständig, Aktualisieren versucht es erneut" else "") else "Album",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

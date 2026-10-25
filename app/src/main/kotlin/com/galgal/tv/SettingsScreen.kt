@@ -142,6 +142,7 @@ private fun ConfigStatus(vm: AppViewModel, state: ConfigState?) {
                         color = color,
                     )
                 }
+                state.config.collectionsProblem?.let { Text("Alben ignoriert: $it", color = MaterialTheme.colorScheme.error) }
                 state.config.collections?.let { c ->
                     val problem = vm.albumsError
                     Text(

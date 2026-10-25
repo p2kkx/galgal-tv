@@ -49,23 +49,27 @@ class ConfigTest {
     }
 
     @Test
-    fun invalidCollectionsLinkIsReported() {
-        try {
-            ConfigLoader.parse("$shares\ncollections: nonsense\n")
-            fail("expected an error")
-        } catch (e: IllegalArgumentException) {
-            assertEquals("collections: 'nonsense' ist kein Freigabelink (erwartet https://…/s/<token>)", e.message)
-        }
+    fun invalidCollectionsLinkDoesNotBreakTheGalleries() {
+        // a typo in the album setting must not blank the whole TV: the galleries stay, the problem is shown in the settings
+        val config = ConfigLoader.parse("$shares\ncollections: nonsense\n")
+        assertNull(config.collections)
+        assertEquals("collections: 'nonsense' ist kein Freigabelink (erwartet https://…/s/<token>)", config.collectionsProblem)
+        assertEquals(1, config.shares.size)
+        assertEquals(1, config.roots.size)
     }
 
     @Test
-    fun collectionsObjectWithoutUrlIsReported() {
-        try {
-            ConfigLoader.parse("$shares\ncollections:\n  password: x\n")
-            fail("expected an error")
-        } catch (e: IllegalArgumentException) {
-            assertEquals("collections: 'url' fehlt", e.message)
-        }
+    fun collectionsObjectWithoutUrlIsReportedAsAProblemOnly() {
+        val config = ConfigLoader.parse("$shares\ncollections:\n  password: x\n")
+        assertNull(config.collections)
+        assertEquals("collections: 'url' fehlt", config.collectionsProblem)
+        assertEquals(1, config.shares.size)
+    }
+
+    @Test
+    fun aValidCollectionsLinkHasNoProblem() {
+        assertNull(ConfigLoader.parse("$shares\ncollections: https://cloud.example.com/s/ColL1\n").collectionsProblem)
+        assertNull(ConfigLoader.parse(shares).collectionsProblem)
     }
 
     @Test

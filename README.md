@@ -64,7 +64,7 @@ Die Diashow über „alle Alben“ unten in der Seitenleiste meint weiterhin die
 
 **Welche Bilder erscheinen:** Der Fernseher kennt nur deine Freigabelinks, nicht deine Nextcloud-Ordner. Ein Bild eines Albums wird
 gezeigt, wenn sein Pfad den Ordnernamen einer der oben konfigurierten Freigaben enthält (z. B. Freigabe des Ordners `Familie`, Bild in
-`Fotos/Familie/2026/a.jpg`) und die Datei dort wirklich liegt. Alles andere bleibt unsichtbar, ohne Fehlermeldung: Bilder, die nur auf dem
+`Fotos/Familie/2026/a.jpg`) und die Datei dort wirklich liegt. Passt die Dateigröße nicht zum Album (ein anderes Foto mit gleichem Namen) oder lässt sich ein Bild nicht eindeutig einer Freigabe zuordnen, bleibt es weg, statt ein falsches zu zeigen. Alles andere bleibt unsichtbar, ohne Fehlermeldung: Bilder, die nur auf dem
 Handy oder PC liegen, und Bilder außerhalb deiner Freigaben. Liegt der Ordner `galgal-collections/` selbst innerhalb eines Bilderordners,
 kann der Pfad den Freigabenamen verlieren; dann bleibt das Album leer (Standard ist `galgal-collections/` direkt im Nextcloud-Hauptordner).
 

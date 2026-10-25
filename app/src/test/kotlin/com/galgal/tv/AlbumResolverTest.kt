@@ -17,16 +17,18 @@ class AlbumResolverTest {
         val content = folders.associate { (share, folder, files) -> "$share|$folder" to files }
         val calls = mutableListOf<String>()
         var failFor: Set<String> = emptySet()
+        /** Size of a file by its path in the share; 10 unless set. */
+        val sizes = mutableMapOf<String, Long>()
 
         suspend fun list(share: String, folder: String): List<WebDavEntry>? {
             val key = "$share|$folder"
             calls += key
             if (key in failFor) throw IllegalStateException("HTTP 500")
-            return content[key]?.map { WebDavEntry(it, it.substringAfterLast('/'), false, 10, "image/jpeg", 0L) }
+            return content[key]?.map { WebDavEntry(it, it.substringAfterLast('/'), false, sizes[it] ?: 10, "image/jpeg", 0L) }
         }
     }
 
-    private fun entry(path: String) = AlbumEntry(path, path.substringAfterLast('/'), 10)
+    private fun entry(path: String, size: Long = 10) = AlbumEntry(path, path.substringAfterLast('/'), size)
 
     private fun resolve(tree: Tree, vararg paths: String) =
         runBlocking { resolveAlbum(paths.map(::entry), shares, tree::list) }
@@ -65,9 +67,66 @@ class AlbumResolverTest {
     }
 
     @Test
-    fun theFirstConfirmedCandidateWins() {
+    fun twoConfirmedCandidatesThatCannotBeToldApartAreDroppedNotGuessed() {
         val tree = Tree(Triple("share:A", "Backup/Familie", listOf("Backup/Familie/x.jpg")), Triple("share:A", "", listOf("x.jpg")))
-        assertEquals("Backup/Familie/x.jpg", resolve(tree, "../Familie/Backup/Familie/x.jpg").single().entry.path)
+        assertTrue(resolve(tree, "../Familie/Backup/Familie/x.jpg").isEmpty())
+    }
+
+    @Test
+    fun theSizeTellsTwoConfirmedCandidatesApart() {
+        val tree = Tree(Triple("share:A", "Backup/Familie", listOf("Backup/Familie/x.jpg")), Triple("share:A", "", listOf("x.jpg")))
+        tree.sizes["Backup/Familie/x.jpg"] = 5_000_000
+        tree.sizes["x.jpg"] = 3_000_000
+        val r = runBlocking { resolveAlbum(listOf(entry("../Familie/Backup/Familie/x.jpg", 3_000_000)), shares, tree::list) }
+        assertEquals("x.jpg", r.single().entry.path)
+    }
+
+    @Test
+    fun sameNameInTwoSharesIsToldApartBySize() {
+        val sameName = listOf(ShareName("share:A", "Fotos"), ShareName("share:B", "Fotos"))
+        val tree = Tree(Triple("share:A", "2026", listOf("2026/a.jpg")), Triple("share:B", "2026", listOf("2026/a.jpg")))
+        tree.sizes["2026/a.jpg"] = 1_000_000 // both have the file; only the sizes of the two shares differ → use a per-share map
+        val bySize = object {
+            suspend fun list(share: String, folder: String): List<WebDavEntry>? =
+                tree.list(share, folder)?.map { it.copy(size = if (share == "share:B") 2_000_000 else 1_000_000) }
+        }
+        val r = runBlocking { resolveAlbum(listOf(entry("../Fotos/2026/a.jpg", 2_000_000)), sameName, bySize::list) }
+        assertEquals("share:B", r.single().shareId)
+        assertTrue(runBlocking { resolveAlbum(listOf(entry("../Fotos/2026/a.jpg", 1_500_000)), sameName, bySize::list) }.isEmpty()) // no size fits either
+    }
+
+    @Test
+    fun aDifferentPictureWithTheSamePathIsRejectedBySize() {
+        val tree = Tree(Triple("share:A", "2026", listOf("2026/IMG_0001.jpg")))
+        tree.sizes["2026/IMG_0001.jpg"] = 4_000_000 // another photo that happens to have the same name
+        assertTrue(runBlocking { resolveAlbum(listOf(entry("../Fotos/Familie/2026/IMG_0001.jpg", 2_500_000)), shares, tree::list) }.isEmpty())
+    }
+
+    @Test
+    fun growthByWrittenMetadataIsAccepted() {
+        // the phone or the PC wrote tags (XMP) into the file after the album recorded its size
+        val tree = Tree(Triple("share:A", "2026", listOf("2026/a.jpg")))
+        tree.sizes["2026/a.jpg"] = 3_004_000
+        assertEquals(1, runBlocking { resolveAlbum(listOf(entry("../Familie/2026/a.jpg", 3_000_000)), shares, tree::list) }.size)
+        tree.sizes["2026/a.jpg"] = 3_000_000 + 300_000 // more than a metadata packet
+        assertTrue(runBlocking { resolveAlbum(listOf(entry("../Familie/2026/a.jpg", 3_000_000)), shares, tree::list) }.isEmpty())
+    }
+
+    @Test
+    fun smallFilesToleranceIsAtLeastEightKilobytes() {
+        val tree = Tree(Triple("share:A", "", listOf("tiny.jpg")))
+        tree.sizes["tiny.jpg"] = 60_000
+        assertEquals(1, runBlocking { resolveAlbum(listOf(entry("../Familie/tiny.jpg", 53_000)), shares, tree::list) }.size) // +7000
+        assertTrue(runBlocking { resolveAlbum(listOf(entry("../Familie/tiny.jpg", 40_000)), shares, tree::list) }.isEmpty())
+    }
+
+    @Test
+    fun anUnknownSizeAcceptsTheFile() {
+        val tree = Tree(Triple("share:A", "2026", listOf("2026/a.jpg")))
+        tree.sizes["2026/a.jpg"] = 3_000_000
+        assertEquals(1, runBlocking { resolveAlbum(listOf(entry("../Familie/2026/a.jpg", 0)), shares, tree::list) }.size)
+        tree.sizes["2026/a.jpg"] = 0
+        assertEquals(1, runBlocking { resolveAlbum(listOf(entry("../Familie/2026/a.jpg", 3_000_000)), shares, tree::list) }.size)
     }
 
     @Test

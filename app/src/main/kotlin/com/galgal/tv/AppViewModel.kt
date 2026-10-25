@@ -15,6 +15,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
 
 private val screenIds = AtomicInteger()
@@ -109,6 +111,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         loadAlbums()
     }
 
+    /** Bumped by [reloadConfig]: whatever a load started before it finds out is dropped. */
+    private var albumEpoch = 0
+
+    /** The newest fetch of the album files wins (the button may be pressed while an older one is still running). */
+    private var fetchSeq = 0
+    private val mediaSeq = HashMap<String, Int>()
+
+    /** At most this many album files are read at the same time (old graves pile up; a burst would get the whole TV throttled). */
+    private val albumFileGate = Semaphore(4)
+
     /** Reads the album files of the `collections:` share. A failure keeps the albums shown so far and is reported in [albumsError]. */
     fun loadAlbums(force: Boolean = false) {
         if (!force && (albums != null || albumsLoading)) return
@@ -122,20 +134,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             albumsError = null
             return
         }
+        val epoch = albumEpoch
+        val seq = ++fetchSeq
+        fun current() = epoch == albumEpoch && seq == fetchSeq
         albumsLoading = true
         try {
             val files = Nextcloud.listFolder(share, "")
                 .filter { !it.isDirectory && it.name.endsWith(".galgal.json") }
-                .let { entries -> coroutineScope { entries.map { entry -> async { Nextcloud.readText(share, entry.path)?.let(::parseAlbumFile) } }.awaitAll() } }
+                .let { entries ->
+                    coroutineScope {
+                        entries.map { entry -> async { albumFileGate.withPermit { Nextcloud.readText(share, entry.path) }?.let(::parseAlbumFile) } }.awaitAll()
+                    }
+                }
                 .filterNotNull()
+            if (!current()) return
             albums = chooseAlbums(files).map { AlbumInfo(it.id, it.name.ifBlank { "Album" }, it.entries) }
             albumsError = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            albumsError = e.message ?: e.toString()
+            if (current()) albumsError = e.message ?: e.toString()
         } finally {
-            albumsLoading = false
+            if (current()) albumsLoading = false
         }
     }
 
@@ -147,31 +167,53 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Folder names of the shares as Nextcloud reports them, asked for the ones not known yet. */
+    /** Folder names of the shares as Nextcloud reports them, asked for the ones not known yet (a share that does not answer is missing). */
     private suspend fun shareFolderNames(): List<ShareName> = app.shares.mapNotNull { share ->
         val name = shareNames[share.id] ?: Nextcloud.displayName(share)?.also { shareNames[share.id] = it }
         name?.let { ShareName(share.id, it) }
     }
 
-    /** Finds the pictures of an album on the shares (every folder is listed once); what cannot be found is left out. */
+    /** A folder that is simply not there (wrong candidate path) is no failure; network and server errors are. */
+    private fun isMissingFolder(e: Exception) = e.message?.startsWith("Nicht gefunden") == true
+
+    /**
+     * Finds the pictures of an album on the shares (every folder is listed once); what cannot be found is left out. If a share or
+     * folder could not be reached the result is shown but marked incomplete in [AlbumListing.error] and the next visit asks again.
+     */
     fun loadAlbumMedia(albumId: String, force: Boolean = false) {
         val album = albums?.firstOrNull { it.id == albumId } ?: return
         val current = albumMedia[albumId]
-        if (!force && current != null && (current.media != null || current.loading)) return
+        if (!force && current != null && (current.loading || (current.media != null && current.error == null))) return
         albumMedia[albumId] = (current ?: AlbumListing()).copy(loading = true, error = null)
+        val epoch = albumEpoch
+        val seq = (mediaSeq[albumId] ?: 0) + 1
+        mediaSeq[albumId] = seq
         viewModelScope.launch {
-            albumMedia[albumId] = try {
-                val resolved = resolveAlbum(album.entries, shareFolderNames()) { shareId, folder ->
-                    share(shareId)?.let { runCatching { Nextcloud.listFolder(it, folder) }.getOrNull() }
+            val result = try {
+                val names = shareFolderNames()
+                var unreachable = app.shares.size - names.size
+                val resolved = resolveAlbum(album.entries, names) { shareId, folder ->
+                    share(shareId)?.let {
+                        try {
+                            Nextcloud.listFolder(it, folder)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (!isMissingFolder(e)) unreachable++
+                            null
+                        }
+                    }
                 }
                 AlbumListing(
                     media = resolved.filter { Nextcloud.isMedia(it.entry) }.mapNotNull { r -> share(r.shareId)?.let { Nextcloud.toMedia(it, r.entry) } },
+                    error = if (unreachable > 0) "Nicht alle Freigaben/Ordner waren erreichbar – Aktualisieren versucht es erneut." else null,
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AlbumListing(media = current?.media, error = e.message ?: e.toString())
             }
+            if (epoch == albumEpoch && mediaSeq[albumId] == seq) albumMedia[albumId] = result
         }
     }
 
@@ -207,9 +249,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         rootScreens.clear()
         shareNames.clear()
         loadShareNames()
+        albumEpoch++ // loads that are still running belong to the old config
         albums = null
         albumsError = null
+        albumsLoading = false
         albumMedia.clear()
+        mediaSeq.clear()
         loadAlbums(force = true)
     }
 

@@ -37,6 +37,8 @@ data class AppConfig(
      * Not a gallery: it is only read for the album files.
      */
     val collections: Share? = null,
+    /** Why `collections:` was ignored (a typo there must not take the galleries down with it); shown in the settings. */
+    val collectionsProblem: String? = null,
 )
 
 /**
@@ -112,7 +114,15 @@ object ConfigLoader {
         }
 
         require(roots.isNotEmpty()) { "'shares' fehlt oder ist leer" }
-        val collections = root["collections"]?.let(::parseCollections)
+        var collectionsProblem: String? = null
+        val collections = root["collections"]?.let {
+            try {
+                parseCollections(it)
+            } catch (e: IllegalArgumentException) {
+                collectionsProblem = e.message
+                null
+            }
+        }
 
         val defaults = SettingDefaults(
             slideshowSeconds = root.text("intervalSeconds")?.toIntOrNull()?.coerceAtLeast(3),
@@ -121,7 +131,7 @@ object ConfigLoader {
             recursive = root.text("recursive")?.toBoolean(),
             zoomPan = root.text("scaleMode")?.lowercase()?.let { it == "zoomscrollfill" || it == "scrollfill" },
         )
-        return AppConfig(shares, roots, defaults, collections)
+        return AppConfig(shares, roots, defaults, collections, collectionsProblem)
     }
 
     /** `collections: <link>` or `collections: {url: <link>, password: "…"}`; empty means none. */
