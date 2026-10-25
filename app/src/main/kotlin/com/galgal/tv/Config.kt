@@ -18,6 +18,7 @@ import org.snakeyaml.engine.v2.api.LoadSettings
  *     password: "secret"            # optional
  *     name: Familie                 # optional, label in the side bar
  *     folders: [Urlaub, Wandern]    # optional, each becomes its own side bar entry
+ * collections: https://cloud.example.com/s/CoLl3  # optional: share of the album files, or  url: …  +  password: "…"
  * intervalSeconds: 30
  * ```
  *
@@ -31,6 +32,11 @@ data class AppConfig(
     /** Side bar entries in config order. */
     val roots: List<RootConfig>,
     val defaults: SettingDefaults,
+    /**
+     * Share link of the folder `galgal-collections/` (one `*.galgal.json` per album, written by the galgal apps), `null` = no albums.
+     * Not a gallery: it is only read for the album files.
+     */
+    val collections: Share? = null,
 )
 
 /**
@@ -106,6 +112,7 @@ object ConfigLoader {
         }
 
         require(roots.isNotEmpty()) { "'shares' fehlt oder ist leer" }
+        val collections = root["collections"]?.let(::parseCollections)
 
         val defaults = SettingDefaults(
             slideshowSeconds = root.text("intervalSeconds")?.toIntOrNull()?.coerceAtLeast(3),
@@ -114,7 +121,19 @@ object ConfigLoader {
             recursive = root.text("recursive")?.toBoolean(),
             zoomPan = root.text("scaleMode")?.lowercase()?.let { it == "zoomscrollfill" || it == "scrollfill" },
         )
-        return AppConfig(shares, roots, defaults)
+        return AppConfig(shares, roots, defaults, collections)
+    }
+
+    /** `collections: <link>` or `collections: {url: <link>, password: "…"}`; empty means none. */
+    private fun parseCollections(value: Any): Share? {
+        val (url, password) = if (value is Map<*, *>) {
+            (value.text("url") ?: throw IllegalArgumentException("collections: 'url' fehlt")) to value.text("password").orEmpty()
+        } else {
+            (value.toString().trim().takeIf { it.isNotEmpty() } ?: return null) to ""
+        }
+        val match = SHARE_LINK.matchEntire(url.trimEnd('/'))
+            ?: throw IllegalArgumentException("collections: '$url' ist kein Freigabelink (erwartet https://…/s/<token>)")
+        return Share(match.groupValues[1], match.groupValues[2], password)
     }
 
     private fun Map<*, *>.text(key: String) = this[key]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
