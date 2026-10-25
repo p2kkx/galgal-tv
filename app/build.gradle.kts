@@ -96,4 +96,8 @@ dependencies {
     implementation(libs.media3.hls)
     implementation(libs.okhttp)
     implementation(libs.snakeyaml.engine)
+
+    testImplementation(libs.junit)
+    // org.json is a stub in Android unit tests; the JVM implementation is only for tests
+    testImplementation(libs.json.jvm)
 }
