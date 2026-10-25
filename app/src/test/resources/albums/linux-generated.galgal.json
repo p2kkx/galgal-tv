@@ -1,0 +1,48 @@
+{
+    "createdAt": "2026-10-24T12:00:00.000Z",
+    "format": "galgal-collection",
+    "id": "6f1c2b7e-1111-2222-3333-444455556666",
+    "items": [
+        {
+            "addedAt": "2026-10-24T12:01:00.000Z",
+            "localOnly": null,
+            "name": "IMG_0001.jpg",
+            "path": "../Fotos/2026/IMG_0001.jpg",
+            "size": 3481234,
+            "takenAt": "2026-07-01T10:22:13"
+        },
+        {
+            "addedAt": "2026-10-24T12:02:00.000Z",
+            "localOnly": {
+                "device": "galgal-linux@pc"
+            },
+            "name": "only here.jpg",
+            "path": null,
+            "size": 99
+        },
+        {
+            "addedAt": "2026-10-24T12:03:00.000Z",
+            "localOnly": null,
+            "name": "ohne Treffer.jpg",
+            "path": "../Weg/ohne Treffer.jpg",
+            "size": 5
+        }
+    ],
+    "modifiedAt": "2026-10-24T12:30:00.250Z",
+    "modifiedBy": "galgal-linux@pc",
+    "name": "Urlaub 2026 🏖️ Ärger",
+    "removed": [
+        {
+            "path": "../Fotos/2026/IMG_0002.jpg",
+            "removedAt": "2026-10-24T12:05:00.000Z"
+        },
+        {
+            "device": "phone",
+            "name": "old local.jpg",
+            "path": null,
+            "removedAt": "2026-10-24T12:06:00.000Z",
+            "size": 5
+        }
+    ],
+    "version": 1
+}

@@ -1,0 +1,46 @@
+{
+    "createdAt": "2025-10-09T08:53:20.000Z",
+    "removed": [
+        {
+            "path": "../Fotos/2026/IMG_0002.jpg",
+            "removedAt": "2025-10-09T08:56:40.000Z"
+        },
+        {
+            "path": null,
+            "size": 3,
+            "name": "alt lokal.jpg",
+            "removedAt": "2025-10-09T08:58:20.000Z",
+            "device": "galgal-phone@Pixel"
+        }
+    ],
+    "modifiedAt": "2025-10-09T09:00:00.000Z",
+    "format": "galgal-collection",
+    "name": "Urlaub 2026 🏖️ Ärger",
+    "modifiedBy": "galgal-phone@Pixel",
+    "id": "6f1c2b7e-aaaa-bbbb-cccc-111122223333",
+    "version": 1,
+    "items": [
+        {
+            "localOnly": null,
+            "path": "../Fotos/2026/IMG_0001.jpg",
+            "addedAt": "2025-10-09T08:53:20.123Z",
+            "size": 3481234,
+            "takenAt": "2026-07-01T10:22:13",
+            "name": "IMG_0001.jpg"
+        },
+        {
+            "localOnly": {"device": "galgal-phone@Pixel"},
+            "path": null,
+            "addedAt": "2025-10-09T08:55:00.000Z",
+            "size": 99,
+            "name": "nur hier.jpg"
+        },
+        {
+            "localOnly": {"device": "galgal-linux@pc"},
+            "path": null,
+            "addedAt": "2026-10-20T10:00:00.000Z",
+            "size": 7,
+            "name": "pc only.jpg"
+        }
+    ]
+}
