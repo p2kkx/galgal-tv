@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PhotoAlbum
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Slideshow
@@ -76,6 +77,10 @@ fun App(vm: AppViewModel) {
                             top.title,
                             Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical),
                         )
+                    }
+                    is Screen.Album -> {
+                        BackHandler(onBack = ::close)
+                        AlbumContent(vm, top, Modifier.padding(horizontal = SafeHorizontal, vertical = SafeVertical))
                     }
                     is Screen.Settings, is Screen.Radio, is Screen.Info, is Screen.Songs -> {
                         BackHandler(onBack = ::close)
@@ -174,6 +179,12 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                         vm.selectedRoot = root.key
                     }
                 }
+                // Albums of the galgal apps (phone/PC), only with `collections:` in the config and once they are loaded
+                vm.albums.orEmpty().forEach { album ->
+                    RailItem(Icons.Filled.PhotoAlbum, album.name, album.rootKey == selected, railFocused, requesterFor(album.rootKey)) {
+                        vm.selectedRoot = album.rootKey
+                    }
+                }
             }
             // Bottom row, icons only: side by side when the rail is open, stacked when it is narrow.
             FlowRow(
@@ -207,6 +218,7 @@ private fun Root(vm: AppViewModel, holder: SaveableStateHolder) {
                         screen,
                         vm.roots.firstOrNull { it.key == selected }?.let(vm::rootLabel) ?: screen.title,
                     )
+                    is Screen.Album -> AlbumContent(vm, screen)
                     is Screen.Radio -> RadioContent(vm)
                     is Screen.Info -> InfoContent()
                     else -> SettingsContent(vm, screen)

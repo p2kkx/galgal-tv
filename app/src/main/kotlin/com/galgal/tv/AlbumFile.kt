@@ -36,3 +36,19 @@ fun parseAlbumFile(json: String): AlbumFile? {
     }
     return AlbumFile(id, o.optString("name"), deleted = false, modifiedAt = o.optString("modifiedAt"), entries = entries)
 }
+
+private fun albumTime(iso: String): Long = try {
+    java.time.Instant.parse(iso).toEpochMilli()
+} catch (e: java.time.format.DateTimeParseException) {
+    0L
+}
+
+/**
+ * The albums to list from all files found in the folder: of several files with one id the newest one counts (a grave marker carries
+ * its deletion time in [AlbumFile.modifiedAt]), graves and albums without any picture entry are not listed, sorted by name.
+ */
+fun chooseAlbums(files: List<AlbumFile>): List<AlbumFile> =
+    files.groupBy { it.id }.values
+        .map { group -> group.maxByOrNull { albumTime(it.modifiedAt) }!! }
+        .filter { !it.deleted && it.entries.isNotEmpty() }
+        .sortedBy { it.name.lowercase() }

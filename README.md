@@ -44,6 +44,30 @@ Vorschaubilder: Freigaben ohne Passwort nutzen die Server-Vorschau. Bei Freigabe
 lehnt Nextcloud die Vorschau ab und drosselt nach mehreren Ablehnungen (HTTP 429) – dort werden
 die Originale geladen (Coil-Disk-Cache, 1 GB).
 
+## Alben aus den galgal-Apps (Handy / PC)
+
+Die Alben, die du in der galgal-App am Handy oder am PC anlegst, liegen als kleine Dateien (`<Name>.galgal.json`, eine pro Album) im
+Nextcloud-Ordner `galgal-collections/`. Der Fernseher kann sie anzeigen, wenn du
+
+1. in Nextcloud eine **öffentliche Nur-Lesen-Freigabe** für den Ordner `galgal-collections/` anlegst (gern mit Passwort) und
+2. den Link in der Konfigurationsdatei als `collections:` einträgst (auch als Objekt mit `url:` und `password:`):
+
+```yaml
+collections: https://cloud.example.com/s/CoLl3
+```
+
+Jedes Album erscheint dann in der Seitenleiste unter den Freigaben und lässt sich wie ein Ordner öffnen (Raster nach Monaten, Viewer,
+Diashow, Sortierung, Gelb blendet Bilder aus). Unter *Einstellungen* steht, wie viele Alben geladen wurden oder was schiefging;
+*Aktualisieren* im Album liest die Album-Dateien neu.
+
+Die Diashow über „alle Alben“ unten in der Seitenleiste meint weiterhin die konfigurierten Freigaben; die galgal-Alben haben je eine eigene Diashow (Knopf im Album), damit Bilder nicht doppelt vorkommen.
+
+**Welche Bilder erscheinen:** Der Fernseher kennt nur deine Freigabelinks, nicht deine Nextcloud-Ordner. Ein Bild eines Albums wird
+gezeigt, wenn sein Pfad den Ordnernamen einer der oben konfigurierten Freigaben enthält (z. B. Freigabe des Ordners `Familie`, Bild in
+`Fotos/Familie/2026/a.jpg`) und die Datei dort wirklich liegt. Alles andere bleibt unsichtbar, ohne Fehlermeldung: Bilder, die nur auf dem
+Handy oder PC liegen, und Bilder außerhalb deiner Freigaben. Liegt der Ordner `galgal-collections/` selbst innerhalb eines Bilderordners,
+kann der Pfad den Freigabenamen verlieren; dann bleibt das Album leer (Standard ist `galgal-collections/` direkt im Nextcloud-Hauptordner).
+
 ## Fernbedienung
 
 | Wo | Taste | Aktion |

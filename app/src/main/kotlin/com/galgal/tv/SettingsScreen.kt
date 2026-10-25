@@ -142,6 +142,17 @@ private fun ConfigStatus(vm: AppViewModel, state: ConfigState?) {
                         color = color,
                     )
                 }
+                state.config.collections?.let { c ->
+                    val problem = vm.albumsError
+                    Text(
+                        "Alben: ${c.serverUrl.substringAfter("://")}/s/${c.token}" + (if (c.password.isNotEmpty()) " 🔒" else "") + " · " + when {
+                            problem != null -> "Fehler: $problem"
+                            vm.albumsLoading -> "wird geladen …"
+                            else -> "${vm.albums?.size ?: 0} Alben"
+                        },
+                        color = if (problem != null) MaterialTheme.colorScheme.error else color,
+                    )
+                }
                 Text("Quelle: ${state.origin}", color = color, style = mono)
                 Text("Überschreiben: adb push $CONFIG_FILE_NAME ${ConfigLoader.pushTarget(LocalContext.current).absolutePath}", color = color, style = mono)
             }

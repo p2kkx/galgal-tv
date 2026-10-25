@@ -90,6 +90,18 @@ object Nextcloud {
         }
     }
 
+    /** Reads one small text file of a share (an album file); `null` if it cannot be read (gone, no access, network). */
+    suspend fun readText(source: Share, path: String): String? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(davUrl(source, path))
+            .header("Authorization", source.auth)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .build()
+        runCatching {
+            plainClient.newCall(request).execute().use { response -> if (response.isSuccessful) response.body?.string() else null }
+        }.getOrNull()
+    }
+
     /** The share's folder name as Nextcloud shows it (`displayname` of the share root), `null` if unknown. */
     suspend fun displayName(source: Share): String? = withContext(Dispatchers.IO) {
         val body = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/></d:prop></d:propfind>"""

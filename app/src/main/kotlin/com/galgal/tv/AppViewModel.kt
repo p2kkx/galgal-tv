@@ -10,9 +10,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 private val screenIds = AtomicInteger()
@@ -26,6 +28,8 @@ sealed class Screen(val id: String = "s${screenIds.incrementAndGet()}") {
     class Folder(val sourceId: String, val path: String, val title: String) : Screen() {
         val listingKey get() = "$sourceId|$path"
     }
+    /** An album of the galgal apps; its pictures come from the configured shares, see [AppViewModel.loadAlbumMedia]. */
+    class Album(val albumId: String, val title: String) : Screen()
     class Settings : Screen("settings")
     class Radio : Screen("radio")
     class Info : Screen("info")
@@ -41,6 +45,14 @@ sealed class Screen(val id: String = "s${screenIds.incrementAndGet()}") {
 data class StationList(val stations: List<RadioStation>? = null, val error: String? = null, val loading: Boolean = false)
 
 data class Listing(val entries: List<WebDavEntry>? = null, val error: String? = null, val loading: Boolean = false)
+
+/** An album as listed in the side bar; [entries] are the pictures with a path that its file names. */
+data class AlbumInfo(val id: String, val name: String, val entries: List<AlbumEntry>) {
+    val rootKey get() = "album:$id"
+}
+
+/** The pictures of one album that were found on the shares; [media] stays null until loaded. */
+data class AlbumListing(val media: List<Media>? = null, val error: String? = null, val loading: Boolean = false)
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as GalgalTvApplication
@@ -83,8 +95,90 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Albums of the galgal apps, `null` until loaded or without `collections:` in the config; [albumsError] only concerns them. */
+    var albums by mutableStateOf<List<AlbumInfo>?>(null)
+        private set
+    var albumsError by mutableStateOf<String?>(null)
+        private set
+    var albumsLoading by mutableStateOf(false)
+        private set
+    val albumMedia = mutableStateMapOf<String, AlbumListing>()
+
     init {
         loadShareNames()
+        loadAlbums()
+    }
+
+    /** Reads the album files of the `collections:` share. A failure keeps the albums shown so far and is reported in [albumsError]. */
+    fun loadAlbums(force: Boolean = false) {
+        if (!force && (albums != null || albumsLoading)) return
+        viewModelScope.launch { fetchAlbums() }
+    }
+
+    private suspend fun fetchAlbums() {
+        val share = (config as? ConfigState.Loaded)?.config?.collections
+        if (share == null) {
+            albums = null
+            albumsError = null
+            return
+        }
+        albumsLoading = true
+        try {
+            val files = Nextcloud.listFolder(share, "")
+                .filter { !it.isDirectory && it.name.endsWith(".galgal.json") }
+                .let { entries -> coroutineScope { entries.map { entry -> async { Nextcloud.readText(share, entry.path)?.let(::parseAlbumFile) } }.awaitAll() } }
+                .filterNotNull()
+            albums = chooseAlbums(files).map { AlbumInfo(it.id, it.name.ifBlank { "Album" }, it.entries) }
+            albumsError = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            albumsError = e.message ?: e.toString()
+        } finally {
+            albumsLoading = false
+        }
+    }
+
+    /** Header button of an album: read the album files again (new pictures, renamed album), then find its pictures again. */
+    fun refreshAlbum(albumId: String) {
+        viewModelScope.launch {
+            fetchAlbums()
+            loadAlbumMedia(albumId, force = true)
+        }
+    }
+
+    /** Folder names of the shares as Nextcloud reports them, asked for the ones not known yet. */
+    private suspend fun shareFolderNames(): List<ShareName> = app.shares.mapNotNull { share ->
+        val name = shareNames[share.id] ?: Nextcloud.displayName(share)?.also { shareNames[share.id] = it }
+        name?.let { ShareName(share.id, it) }
+    }
+
+    /** Finds the pictures of an album on the shares (every folder is listed once); what cannot be found is left out. */
+    fun loadAlbumMedia(albumId: String, force: Boolean = false) {
+        val album = albums?.firstOrNull { it.id == albumId } ?: return
+        val current = albumMedia[albumId]
+        if (!force && current != null && (current.media != null || current.loading)) return
+        albumMedia[albumId] = (current ?: AlbumListing()).copy(loading = true, error = null)
+        viewModelScope.launch {
+            albumMedia[albumId] = try {
+                val resolved = resolveAlbum(album.entries, shareFolderNames()) { shareId, folder ->
+                    share(shareId)?.let { runCatching { Nextcloud.listFolder(it, folder) }.getOrNull() }
+                }
+                AlbumListing(
+                    media = resolved.filter { Nextcloud.isMedia(it.entry) }.mapNotNull { r -> share(r.shareId)?.let { Nextcloud.toMedia(it, r.entry) } },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AlbumListing(media = current?.media, error = e.message ?: e.toString())
+            }
+        }
+    }
+
+    /** The album's pictures without the hidden ones (the yellow key hides a picture everywhere), in the chosen sort order. */
+    fun albumMediaOf(albumId: String): List<Media> {
+        val hidden = prefs.hidden
+        return sortMedia(albumMedia[albumId]?.media.orEmpty().filterNot { it.key in hidden })
     }
 
     fun rootScreen(key: String): Screen = rootScreens.getOrPut(key) {
@@ -92,12 +186,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ?: when (key) {
                 "radio" -> Screen.Radio()
                 "info" -> Screen.Info()
-                else -> Screen.Settings()
+                else -> albums?.firstOrNull { it.rootKey == key }?.let { Screen.Album(it.id, it.name) } ?: Screen.Settings()
             }
     }
 
     fun currentRootKey(): String =
-        selectedRoot?.takeIf { it in setOf("settings", "radio", "info") || roots.any { r -> r.key == it } }
+        selectedRoot?.takeIf { it in setOf("settings", "radio", "info") || roots.any { r -> r.key == it } || albums.orEmpty().any { a -> a.rootKey == it } }
             ?: roots.firstOrNull()?.key
             ?: "settings"
 
@@ -113,6 +207,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         rootScreens.clear()
         shareNames.clear()
         loadShareNames()
+        albums = null
+        albumsError = null
+        albumMedia.clear()
+        loadAlbums(force = true)
     }
 
     fun load(folder: Screen.Folder, force: Boolean = false) {
@@ -292,6 +390,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val key = when (screen) {
             is Screen.Viewer -> screen.currentKey
             is Screen.Folder -> screen.lastFocused
+            is Screen.Album -> screen.lastFocused
             else -> null
         }
         if (screen == null || key == null || key.startsWith("dir:") || key.startsWith("h:")) {
@@ -301,6 +400,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (screen is Screen.Folder) {
             // Keep the focus in place: on the next tile, or the previous one at the end.
             val media = listings[screen.listingKey]?.entries?.let { mediaOf(screen.sourceId, it) }.orEmpty()
+            val i = media.indexOfFirst { it.key == key }
+            screen.lastFocused = (media.getOrNull(i + 1) ?: media.getOrNull(i - 1))?.key
+            screen.refocus++
+        }
+        if (screen is Screen.Album) {
+            val media = albumMediaOf(screen.albumId)
             val i = media.indexOfFirst { it.key == key }
             screen.lastFocused = (media.getOrNull(i + 1) ?: media.getOrNull(i - 1))?.key
             screen.refocus++
