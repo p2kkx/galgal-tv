@@ -1,17 +1,24 @@
 package com.galgal.tv
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -21,8 +28,25 @@ class MainActivity : ComponentActivity() {
         setContent {
             GalgalTvTheme(vm.prefs.theme) { App(vm) }
         }
+        // While the radio plays (or the screen is blacked out for it) the system screensaver must not
+        // start: it would push this app to the background and stop the radio. The slideshow below replaces it.
+        lifecycleScope.launch {
+            snapshotFlow { vm.radio.station != null || vm.screenOff }.collect { keepOn ->
+                if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    delay(5_000)
+                    if (SystemClock.elapsedRealtime() - lastKeyMillis >= IDLE_SLIDESHOW_MILLIS) vm.startIdleSlideshow()
+                }
+            }
+        }
     }
 
+    private var lastKeyMillis = SystemClock.elapsedRealtime()
     private var blueLongPressed = false
     private var yellowLongPressed = false
 
@@ -33,6 +57,7 @@ class MainActivity : ComponentActivity() {
      * off every key only turns it back on.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        lastKeyMillis = SystemClock.elapsedRealtime()
         if (vm.screenOff) {
             if (event.action == KeyEvent.ACTION_UP) setScreenOff(false)
             return true
@@ -80,8 +105,6 @@ class MainActivity : ComponentActivity() {
             // Backlight down where the TV honours it; the black overlay in App does the rest.
             screenBrightness = if (off) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }
-        // Keep the TV from going to standby / screensaver while it plays radio in the dark.
-        if (off) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     /** Radio only plays while galgal tv is on screen – it must not talk over other apps. */
@@ -93,6 +116,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/** Radio playing, no key for this long: random slideshow. */
+private const val IDLE_SLIDESHOW_MILLIS = 2 * 60 * 1000L
 
 private val Purple = Color(0xFF8849DC)
 

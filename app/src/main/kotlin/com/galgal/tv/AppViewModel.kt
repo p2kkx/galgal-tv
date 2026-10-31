@@ -288,11 +288,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Slideshow over [items] (images only), starting at [start] unless shuffled. */
-    fun startSlideshow(items: List<Media>, start: Media?, origin: Screen) {
+    fun startSlideshow(items: List<Media>, start: Media?, origin: Screen, shuffle: Boolean = prefs.shuffle) {
         val images = items.filterNot { it.isVideo }
         if (images.isEmpty()) return
-        val ordered = if (prefs.shuffle) images.shuffled() else images
-        val index = if (prefs.shuffle || start == null) 0 else ordered.indexOfFirst { it.key == start.key }.coerceAtLeast(0)
+        val ordered = if (shuffle) images.shuffled() else images
+        val index = if (shuffle || start == null) 0 else ordered.indexOfFirst { it.key == start.key }.coerceAtLeast(0)
         push(Screen.Viewer(ordered, index, slideshow = true, origin = origin))
     }
 
@@ -323,7 +323,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Slideshow over every configured album (with subfolders if enabled), mixed together. */
-    fun startAllSlideshow(origin: Screen) {
+    fun startAllSlideshow(origin: Screen, shuffle: Boolean = prefs.shuffle) {
         if (roots.isEmpty()) return
         prepareJob?.cancel()
         preparing = "all"
@@ -339,7 +339,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         mediaOf(root.sourceId, entries)
                     }
                 }.awaitAll().flatten()
-                startSlideshow(if (prefs.shuffle) media else sortMedia(media), null, origin)
+                startSlideshow(if (shuffle) media else sortMedia(media), null, origin, shuffle)
             } finally {
                 preparing = null
             }
@@ -387,6 +387,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             (radio.lastStation ?: radioFavorites.stations.firstOrNull())?.let(::toggleStation)
         }
+    }
+
+    /** Radio playing and nobody pressed a key for a while: random slideshow over everything, the radio keeps going. */
+    fun startIdleSlideshow() {
+        val top = stack.lastOrNull()
+        if (radio.station == null || screenOff || preparing != null || top is Screen.Viewer || top is Screen.Player) return
+        startAllSlideshow(top ?: rootScreen(currentRootKey()), shuffle = true)
     }
 
     /** Screen blacked out (radio keeps playing); any key turns it back on, see [MainActivity]. */
