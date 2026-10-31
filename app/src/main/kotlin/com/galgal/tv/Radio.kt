@@ -15,6 +15,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import java.io.IOException
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,14 +59,25 @@ data class RadioStation(
 /** Community station directory https://www.radio-browser.info (no key; asks for a speaking User-Agent). */
 object RadioBrowser {
     private const val BASE = "https://all.api.radio-browser.info/json"
+
+    /** The directory is a handful of mirrors; the first one is the load-balanced alias, which sometimes answers 503. */
+    private val MIRRORS = listOf(BASE, "https://de2.api.radio-browser.info/json")
     private val client = OkHttpClient()
 
     private suspend fun get(path: String): JSONArray = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url("$BASE/$path").header("User-Agent", "galgal-tv/1.0").build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("radio-browser.info: HTTP ${response.code}")
-            JSONArray(response.body!!.string())
+        var failure: Exception? = null
+        for (base in MIRRORS + MIRRORS.first()) {
+            val request = Request.Builder().url("$base/$path").header("User-Agent", "galgal-tv/1.0").build()
+            try {
+                return@withContext client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("radio-browser.info: HTTP ${response.code}")
+                    JSONArray(response.body!!.string())
+                }
+            } catch (e: IOException) {
+                failure = e
+            }
         }
+        throw failure!!
     }
 
     private suspend fun stations(query: String): List<RadioStation> {
