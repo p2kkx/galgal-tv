@@ -305,6 +305,9 @@ fun ViewerScreen(vm: AppViewModel, screen: Screen.Viewer, onClose: () -> Unit) {
 
 /** Share of the interval the whole image is shown before zooming in (screensaver's `zoomTimeRatio`). */
 private const val ZOOM_HOLD = 0.25f
+/** Share of images that pan from top to bottom; the rest pan the other way. */
+private const val TOP_TO_BOTTOM_SHARE = 0.93f
+
 /** Share of the interval the zoom-in itself takes. */
 private const val ZOOM_IN = 0.12f
 
@@ -321,8 +324,8 @@ private fun RotatedImage(media: Media, rotation: Int, zoomPanMillis: Int = 0, zo
     val pivotX by animateFloatAsState(pivot.x, label = "pivotX")
     val pivotY by animateFloatAsState(pivot.y, label = "pivotY")
     val progress = remember(media.key) { Animatable(0f) }
-    // Random start edge per image, like the screensaver.
-    val direction = remember(media.key) { if (Random.nextBoolean()) 1f else -1f }
+    // Pan direction per image: top to bottom (1) in 93 % of the cases, the other way round in 7 %.
+    val direction = remember(media.key) { if (Random.nextFloat() < TOP_TO_BOTTOM_SHARE) 1f else -1f }
     LaunchedEffect(media.key, zoomPanMillis, intrinsic) {
         progress.snapTo(0f)
         if (zoomPanMillis > 0 && intrinsic.isSpecified) {
