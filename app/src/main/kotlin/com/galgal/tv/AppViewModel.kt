@@ -409,6 +409,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Skip/wind keys while the radio plays in the viewer (also the idle slideshow): next/previous
+     * favourite, wrapping around. A station that isn't a favourite continues with the first/last one.
+     */
+    fun switchFavorite(delta: Int) {
+        val favorites = radioFavorites.stations
+        if (radio.station == null || favorites.isEmpty()) return
+        val from = favorites.indexOfFirst { it.uuid == radio.station?.uuid }
+        val to = if (from < 0) (if (delta > 0) 0 else favorites.lastIndex) else Math.floorMod(from + delta, favorites.size)
+        val station = favorites[to]
+        radio.play(station)
+        viewModelScope.launch { RadioBrowser.countClick(station) }
+        notice = Notice("★ ${station.name}")
+    }
+
     /** Short message at the bottom of the screen, see [App]; a new instance restarts its timer. */
     class Notice(val text: String)
     var notice by mutableStateOf<Notice?>(null)

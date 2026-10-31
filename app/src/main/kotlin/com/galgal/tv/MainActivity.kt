@@ -90,6 +90,17 @@ class MainActivity : ComponentActivity() {
                 }
                 return true
             }
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                // Radio on, in the viewer / slideshow: these keys change the favourite. Elsewhere (e.g. the
+                // grid, where they turn pages) they keep their normal job.
+                if (vm.radio.station == null || vm.stack.lastOrNull() !is Screen.Viewer) return super.dispatchKeyEvent(event)
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    val forward = event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT || event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                    vm.switchFavorite(if (forward) +1 else -1)
+                }
+                return true
+            }
             KeyEvent.KEYCODE_PROG_RED -> {
                 // Switch off on key up, so that very key's up event doesn't wake it again.
                 if (event.action == KeyEvent.ACTION_UP) setScreenOff(true)

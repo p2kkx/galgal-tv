@@ -71,6 +71,7 @@ fun InfoContent() {
         item { InfoSection("Radio") }
         item { KeyRow("OK", "Sender abspielen / stoppen") }
         item { KeyRow("OK lang", "Favorit hinzufügen / entfernen") }
+        item { KeyRow("Vor / Zurück / Spulen", "Läuft Radio: nächster / vorheriger Favorit (im Bildbetrieb und der Diashow)") }
         item { KeyRow("Menü", "Favorit verschieben (Pfeile, OK beendet)") }
     }
 }
