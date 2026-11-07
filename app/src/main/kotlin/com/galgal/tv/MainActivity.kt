@@ -40,7 +40,8 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     delay(5_000)
-                    if (SystemClock.elapsedRealtime() - lastKeyMillis >= IDLE_SLIDESHOW_MILLIS) vm.startIdleSlideshow()
+                    val minutes = vm.prefs.idleSlideshowMinutes
+                    if (minutes > 0 && SystemClock.elapsedRealtime() - lastKeyMillis >= minutes * 60_000L) vm.startIdleSlideshow()
                 }
             }
         }
@@ -127,9 +128,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
-/** Radio playing, no key for this long: random slideshow. */
-private const val IDLE_SLIDESHOW_MILLIS = 2 * 60 * 1000L
 
 private val Purple = Color(0xFF8849DC)
 

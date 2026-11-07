@@ -61,6 +61,7 @@ fun SettingsContent(vm: AppViewModel, screen: Screen) {
 
         item { Section("Diashow") }
         item { SettingRow("Anzeigedauer", "${prefs.slideshowSeconds} s") { prefs.cycleSlideshowSeconds() } }
+        item { SettingRow("Start after inactivity (radio)", if (prefs.idleSlideshowMinutes == 0) "Off" else "${prefs.idleSlideshowMinutes} min") { prefs.cycleIdleSlideshowMinutes() } }
         item { SettingRow("Reihenfolge", if (prefs.shuffle) "Zufällig" else "Wie im Ordner") { prefs.toggleShuffle() } }
         item { SettingRow("Unterordner einbeziehen", if (prefs.slideshowRecursive) "Ja" else "Nein") { prefs.toggleSlideshowRecursive() } }
         item { SettingRow("Bildausschnitt", if (prefs.zoomPan) "Zoomen & schwenken" else "Ganzes Bild") { prefs.toggleZoomPan() } }

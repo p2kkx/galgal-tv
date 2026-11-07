@@ -21,6 +21,9 @@ class Prefs(context: Context) {
         private set
     var slideshowSeconds by mutableIntStateOf(sp.getInt("slideshow_seconds", 8))
         private set
+    /** Minutes without a key (radio playing) before the random slideshow starts; 0 = never (default). */
+    var idleSlideshowMinutes by mutableIntStateOf(sp.getInt("idle_slideshow_minutes", 0))
+        private set
     var shuffle by mutableStateOf(sp.getBoolean("shuffle", false))
         private set
     var slideshowRecursive by mutableStateOf(sp.getBoolean("slideshow_recursive", true))
@@ -82,6 +85,12 @@ class Prefs(context: Context) {
         val options = listOf(3, 5, 8, 10, 15, 20, 30, 45, 60)
         slideshowSeconds = options.firstOrNull { it > slideshowSeconds } ?: options.first()
         sp.edit().putInt("slideshow_seconds", slideshowSeconds).apply()
+    }
+
+    fun cycleIdleSlideshowMinutes() {
+        val options = listOf(0, 1, 2, 5, 10, 15, 30)
+        idleSlideshowMinutes = options.firstOrNull { it > idleSlideshowMinutes } ?: options.first()
+        sp.edit().putInt("idle_slideshow_minutes", idleSlideshowMinutes).apply()
     }
 
     fun toggleShuffle() {
