@@ -95,3 +95,12 @@ Wechsel nur per `adb uninstall com.galgal.tv` (TV-Einstellungen der App gehen da
 
 Startbildschirm: Im cleanyourtv-Launcher steht galgal tv im Dock (`~/projects/cleanyourtv`,
 `dock_apps` in `launcher/app/src/main/res/values/config.xml`, dann `work/install-launcher.sh`).
+
+## Lizenz und Quellen
+
+Lizenz: [GNU General Public License v3.0](LICENSE).
+
+- **Vorlage:** Ableger der Android-App [galgal](https://github.com/p2kkx/galgal) (GPL-3.0).
+- **Bibliotheken** (Apache-2.0, soweit nicht anders angegeben): AndroidX, Jetpack Compose (Material 3), Coil 3, Media3 (ExoPlayer, HLS), OkHttp, kotlinx.coroutines, SnakeYAML Engine; JUnit (EPL-1.0) und org.json (nur Tests).
+- **Radio:** Die Senderliste kommt aus dem frei nutzbaren [Radio Browser](https://www.radio-browser.info/) (Community-Datenbank); die Streams gehören den jeweiligen Sendern.
+- Nextcloud ist eine Marke der Nextcloud GmbH; dieses Projekt ist nicht mit ihr verbunden.
